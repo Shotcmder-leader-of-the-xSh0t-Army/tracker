@@ -1,0 +1,7 @@
+# Wird nicht in Git gespeichert
+node_modules/
+*.log
+.vscode/
+Thumbs.db
+desktop.ini
+.DS_Store
