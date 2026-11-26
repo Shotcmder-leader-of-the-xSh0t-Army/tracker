@@ -1,7 +1,7 @@
 // Automatische Tests für js/logic.js – ausführen mit: node --test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatZahl } from '../js/logic.js';
+import { anzahlText, formatZahl } from '../js/logic.js';
 
 test('formatZahl: ganze Zahl mit Tausenderpunkt', () => {
   assert.equal(formatZahl(2480), '2.480');
@@ -22,4 +22,11 @@ test('formatZahl: kcal werden auf ganze Zahl gerundet', () => {
 
 test('formatZahl: kein "-0" bei sehr kleinen negativen Werten', () => {
   assert.equal(formatZahl(-0.04, 1), '0,0');
+});
+
+test('anzahlText: Einzahl bei 1, sonst Mehrzahl', () => {
+  assert.equal(anzahlText(1, 'Rezept', 'Rezepte'), '1 Rezept');
+  assert.equal(anzahlText(12, 'Rezept', 'Rezepte'), '12 Rezepte');
+  assert.equal(anzahlText(0, 'Tag', 'Tage'), '0 Tage');
+  assert.equal(anzahlText(1234, 'Tag', 'Tage'), '1.234 Tage');
 });

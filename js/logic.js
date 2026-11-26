@@ -17,3 +17,11 @@ export function formatZahl(wert, nachkommastellen = 0) {
   // "-0" vermeiden, z. B. bei -0,04 mit einer Nachkommastelle
   return /^-0(,0*)?$/.test(text) ? text.slice(1) : text;
 }
+
+/**
+ * Anzahl mit passendem Wort, z. B. anzahlText(1, 'Rezept', 'Rezepte') → "1 Rezept",
+ * anzahlText(12, 'Rezept', 'Rezepte') → "12 Rezepte".
+ */
+export function anzahlText(anzahl, einzahl, mehrzahl) {
+  return `${formatZahl(anzahl)} ${anzahl === 1 ? einzahl : mehrzahl}`;
+}

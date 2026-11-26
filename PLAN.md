@@ -189,7 +189,7 @@ Jeder Schritt endet mit einem **Test, den ich selbst machen kann**. Erst wenn de
 
 **Fertig, wenn:** Ich die App im Handy-Format im Browser sehe und zwischen den Tabs wechseln kann.
 
-### - [ ] Schritt 2: Speicher und Startdaten
+### - [x] Schritt 2: Speicher und Startdaten
 - `storage.js`: Funktionen zum Laden/Speichern aller Bereiche aus Abschnitt 3, inkl. `tracker.version`
 - `seed.js`: die **Startdaten aus Abschnitt 7**; beim allerersten Start einspielen (nur wenn noch keine Daten vorhanden sind)
 - Fehler beim Speichern abfangen und als verständliche Meldung anzeigen

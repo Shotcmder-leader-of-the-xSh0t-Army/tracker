@@ -16,6 +16,9 @@
       <h1 id="seitentitel">Heute</h1>
     </header>
 
+    <!-- Ruhiger Hinweis bei Speicher-Problemen. Wird von app.js gefüllt. -->
+    <div id="hinweis" class="hinweis" role="status" hidden></div>
+
     <main class="inhalt">
       <!-- Jede Seite ist ein <section> mit data-seite. app.js blendet immer genau eine ein. -->
       <section class="seite" data-seite="heute">
@@ -29,6 +32,7 @@
       </section>
       <section class="seite" data-seite="einstellungen" hidden>
         <p class="platzhalter">Hier erscheinen Ziele, Töpfe und Backup.<br>Kommt ab Schritt 6.</p>
+        <p class="datenstand" id="datenstand"></p>
       </section>
     </main>
 
