@@ -196,7 +196,7 @@ Jeder Schritt endet mit einem **Test, den ich selbst machen kann**. Erst wenn de
 
 **Fertig, wenn:** Nach dem ersten Öffnen die Startdaten im Speicher liegen und nach Neuladen der Seite noch da sind.
 
-### - [ ] Schritt 3: Lebensmittel-Tab
+### - [x] Schritt 3: Lebensmittel-Tab
 - Suchbare Liste aller Lebensmittel mit kcal und Protein pro 100 g
 - Formular zum Hinzufügen/Bearbeiten: Name, kcal, Protein, KH, Fett (pro 100 g), optional Portion (Name + Gramm)
 - Löschen mit Bestätigung (eigener Dialog in der App, kein Browser-Popup)

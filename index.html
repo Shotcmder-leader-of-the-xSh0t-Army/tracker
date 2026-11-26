@@ -28,7 +28,14 @@
         <p class="platzhalter">Hier erscheinen Rezepte und der Topf-Rechner.<br>Kommt in Schritt 5 und 6.</p>
       </section>
       <section class="seite" data-seite="lebensmittel" hidden>
-        <p class="platzhalter">Hier erscheint die Liste deiner Lebensmittel.<br>Kommt in Schritt 3.</p>
+        <input class="eingabe suche" type="search" id="lm-suche" placeholder="Suchen …"
+               autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"
+               aria-label="Lebensmittel suchen">
+        <button class="knopf knopf-haupt" type="button" id="lm-neu">+ Neues Lebensmittel</button>
+        <p class="lm-anzahl" id="lm-anzahl"></p>
+        <!-- Wird von app.js gefüllt -->
+        <ul class="liste" id="lm-liste"></ul>
+        <p class="platzhalter" id="lm-leer" hidden>Nichts gefunden.</p>
       </section>
       <section class="seite" data-seite="einstellungen" hidden>
         <p class="platzhalter">Hier erscheinen Ziele, Töpfe und Backup.<br>Kommt ab Schritt 6.</p>
@@ -55,6 +62,78 @@
       </a>
     </nav>
   </div>
+
+  <!-- Formular: Lebensmittel anlegen / bearbeiten -->
+  <dialog class="dialog" id="lm-dialog" aria-labelledby="lm-titel">
+    <form id="lm-formular" novalidate>
+      <h2 class="dialog-titel" id="lm-titel" tabindex="-1">Neues Lebensmittel</h2>
+
+      <label class="feld">
+        <span class="feld-name">Name</span>
+        <input class="eingabe" name="name" type="text" autocomplete="off" maxlength="100">
+        <span class="feldfehler" data-fehler-fuer="name"></span>
+      </label>
+
+      <p class="feld-gruppe">Nährwerte pro 100 g</p>
+      <div class="felder-raster">
+        <label class="feld">
+          <span class="feld-name">kcal</span>
+          <input class="eingabe" name="kcal" type="text" inputmode="decimal" autocomplete="off">
+          <span class="feldfehler" data-fehler-fuer="kcal"></span>
+        </label>
+        <label class="feld">
+          <span class="feld-name">Protein (g)</span>
+          <input class="eingabe" name="protein" type="text" inputmode="decimal" autocomplete="off">
+          <span class="feldfehler" data-fehler-fuer="protein"></span>
+        </label>
+        <label class="feld">
+          <span class="feld-name">Kohlenhydrate (g)</span>
+          <input class="eingabe" name="carbs" type="text" inputmode="decimal" autocomplete="off">
+          <span class="feldfehler" data-fehler-fuer="carbs"></span>
+        </label>
+        <label class="feld">
+          <span class="feld-name">Fett (g)</span>
+          <input class="eingabe" name="fat" type="text" inputmode="decimal" autocomplete="off">
+          <span class="feldfehler" data-fehler-fuer="fat"></span>
+        </label>
+      </div>
+      <p class="feldfehler" data-fehler-fuer="makros"></p>
+
+      <p class="feld-gruppe">Portion (freiwillig)</p>
+      <div class="felder-raster">
+        <label class="feld">
+          <span class="feld-name">Name, z. B. Riegel</span>
+          <input class="eingabe" name="unitName" type="text" autocomplete="off" maxlength="30">
+          <span class="feldfehler" data-fehler-fuer="unitName"></span>
+        </label>
+        <label class="feld">
+          <span class="feld-name">Gramm</span>
+          <input class="eingabe" name="unitGrams" type="text" inputmode="decimal" autocomplete="off">
+          <span class="feldfehler" data-fehler-fuer="unitGrams"></span>
+        </label>
+      </div>
+
+      <label class="schalter">
+        <input name="packung" type="checkbox">
+        <span>Werte von der Packung<br><small>Aus = geschätzt, wird mit „ca.“ markiert</small></span>
+      </label>
+
+      <p class="dialog-meldung" id="lm-meldung" hidden></p>
+
+      <div class="knopfreihe">
+        <button class="knopf knopf-zweit" type="button" id="lm-abbrechen">Abbrechen</button>
+        <button class="knopf knopf-haupt" type="submit">Speichern</button>
+      </div>
+      <button class="knopf knopf-gefahr" type="button" id="lm-loeschen">Lebensmittel löschen</button>
+    </form>
+  </dialog>
+
+  <!-- Allgemeiner Bestätigungs-Dialog (statt Browser-Popup). Wird von app.js gefüllt. -->
+  <dialog class="dialog" id="frage-dialog" aria-labelledby="frage-titel">
+    <h2 class="dialog-titel" id="frage-titel" tabindex="-1"></h2>
+    <p class="dialog-text" id="frage-text"></p>
+    <div class="knopfreihe" id="frage-knoepfe"></div>
+  </dialog>
 
   <script type="module" src="js/app.js"></script>
 </body>
