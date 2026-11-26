@@ -204,7 +204,7 @@ Jeder Schritt endet mit einem **Test, den ich selbst machen kann**. Erst wenn de
 
 **Fertig, wenn:** Ich ein neues Produkt anlegen, ändern und löschen kann.
 
-### - [ ] Schritt 4: Heute-Ansicht und Eintragen
+### - [x] Schritt 4: Heute-Ansicht und Eintragen
 - Tagesübersicht wie in Abschnitt 5 beschrieben (erst mal ohne Ziele, nur Summen)
 - Eintragen-Dialog für Lebensmittel inkl. Portions-Schnellbuttons und Live-Vorschau
 - „Zuletzt gegessen“-Liste

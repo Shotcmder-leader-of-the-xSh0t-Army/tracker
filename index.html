@@ -22,7 +22,35 @@
     <main class="inhalt">
       <!-- Jede Seite ist ein <section> mit data-seite. app.js blendet immer genau eine ein. -->
       <section class="seite" data-seite="heute">
-        <p class="platzhalter">Hier erscheint deine Tagesübersicht.<br>Kommt in Schritt 4.</p>
+        <!-- Datumszeile: ‹ Datum ›  (Tippen aufs Datum = zurück zu heute) -->
+        <div class="tag-nav">
+          <button class="tag-pfeil" type="button" id="tag-zurueck" aria-label="Vorheriger Tag">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+          </button>
+          <button class="tag-datum" type="button" id="tag-datum" aria-label="Zurück zu heute">
+            <span class="tag-titel" id="tag-titel">Heute</span>
+            <span class="tag-unter" id="tag-unter"></span>
+          </button>
+          <button class="tag-pfeil" type="button" id="tag-vor" aria-label="Nächster Tag">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+
+        <!-- Summen des Tages (Ziele kommen in Schritt 7) -->
+        <div class="summe" aria-live="polite">
+          <p class="summe-kcal"><span id="summe-kcal">0</span> <span class="summe-einheit">kcal</span></p>
+          <div class="summe-makros">
+            <p><span class="summe-wert" id="summe-protein">0,0 g</span><span class="summe-name">Protein</span></p>
+            <p><span class="summe-wert" id="summe-carbs">0,0 g</span><span class="summe-name">KH</span></p>
+            <p><span class="summe-wert" id="summe-fat">0,0 g</span><span class="summe-name">Fett</span></p>
+          </div>
+        </div>
+
+        <button class="knopf knopf-haupt knopf-gross" type="button" id="eintragen-oeffnen">+ Eintragen</button>
+
+        <!-- Wird von app.js gefüllt -->
+        <ul class="liste heute-liste" id="heute-liste"></ul>
+        <p class="platzhalter" id="heute-leer">Noch nichts eingetragen.</p>
       </section>
       <section class="seite" data-seite="kochen" hidden>
         <p class="platzhalter">Hier erscheinen Rezepte und der Topf-Rechner.<br>Kommt in Schritt 5 und 6.</p>
@@ -125,6 +153,63 @@
         <button class="knopf knopf-haupt" type="submit">Speichern</button>
       </div>
       <button class="knopf knopf-gefahr" type="button" id="lm-loeschen">Lebensmittel löschen</button>
+    </form>
+  </dialog>
+
+  <!-- Eintragen: erst suchen/auswählen, dann Menge eingeben -->
+  <dialog class="dialog dialog-oben" id="eintragen-dialog" aria-labelledby="eintragen-titel">
+    <!-- Teil 1: Suche -->
+    <div class="dialog-innen" id="eintragen-suche-teil">
+      <h2 class="dialog-titel" id="eintragen-titel" tabindex="-1">Eintragen</h2>
+      <input class="eingabe suche" type="search" id="eintragen-suche" placeholder="Suchen …"
+             autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"
+             aria-label="Lebensmittel suchen">
+      <p class="liste-titel" id="eintragen-listentitel">Zuletzt gegessen</p>
+      <!-- Wird von app.js gefüllt -->
+      <ul class="liste" id="eintragen-liste"></ul>
+      <p class="platzhalter klein" id="eintragen-leer" hidden></p>
+      <button class="knopf knopf-zweit abstand-oben" type="button" id="eintragen-schliessen">Abbrechen</button>
+    </div>
+
+    <!-- Teil 2: Menge -->
+    <form class="dialog-innen" id="eintragen-menge-teil" novalidate hidden>
+      <button class="zurueck" type="button" id="eintragen-zurueck">‹ Zurück zur Suche</button>
+      <h2 class="dialog-titel" id="menge-titel" tabindex="-1"></h2>
+      <p class="menge-pro100" id="menge-pro100"></p>
+      <div class="portionen" id="menge-portionen"></div>
+      <label class="feld">
+        <span class="feld-name">Menge in Gramm</span>
+        <input class="eingabe eingabe-gross" name="gramm" type="text" inputmode="decimal"
+               autocomplete="off" enterkeyhint="done">
+        <span class="feldfehler" id="menge-fehler"></span>
+      </label>
+      <div class="vorschau" id="menge-vorschau"></div>
+      <p class="dialog-meldung" id="menge-meldung" hidden></p>
+      <div class="knopfreihe">
+        <button class="knopf knopf-zweit" type="button" id="menge-abbrechen">Abbrechen</button>
+        <button class="knopf knopf-haupt" type="submit">Eintragen</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Eintrag ändern oder löschen -->
+  <dialog class="dialog" id="eintrag-dialog" aria-labelledby="eintrag-titel">
+    <form class="dialog-innen" id="eintrag-formular" novalidate>
+      <h2 class="dialog-titel" id="eintrag-titel" tabindex="-1"></h2>
+      <p class="menge-pro100" id="eintrag-info"></p>
+      <label class="feld">
+        <span class="feld-name">Menge in Gramm</span>
+        <input class="eingabe eingabe-gross" name="gramm" type="text" inputmode="decimal"
+               autocomplete="off" enterkeyhint="done">
+        <span class="feldfehler" id="eintrag-fehler"></span>
+      </label>
+      <div class="vorschau" id="eintrag-vorschau"></div>
+      <p class="dialog-meldung" id="eintrag-meldung" hidden></p>
+      <div class="knopfreihe">
+        <button class="knopf knopf-zweit" type="button" id="eintrag-abbrechen">Abbrechen</button>
+        <button class="knopf knopf-haupt" type="submit">Speichern</button>
+      </div>
+      <button class="knopf knopf-gefahr abstand-oben" type="button" id="eintrag-loeschen">Eintrag löschen</button>
     </form>
   </dialog>
 

@@ -415,3 +415,215 @@ p.feldfehler { margin: -4px 0 12px; }
 }
 
 #lm-loeschen { margin-top: 18px; }
+
+/* ===== Heute-Tab ===== */
+.tag-nav {
+  display: grid;
+  grid-template-columns: 52px 1fr 52px;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.tag-pfeil,
+.tag-datum {
+  min-height: 52px;
+  font: inherit;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.tag-pfeil {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tag-pfeil svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tag-datum {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.25;
+}
+
+.tag-titel {
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.tag-unter {
+  font-size: 14px;
+  color: var(--text-leise);
+}
+
+.tag-pfeil:active,
+.tag-datum:active { background: var(--flaeche); }
+
+.tag-pfeil:focus-visible,
+.tag-datum:focus-visible {
+  outline: 2px solid var(--akzent);
+  outline-offset: -2px;
+}
+
+.summe {
+  margin-bottom: 14px;
+  padding: 16px 14px 14px;
+  text-align: center;
+  background: var(--flaeche);
+  border: 1px solid var(--linie);
+  border-radius: 12px;
+}
+
+.summe p { margin: 0; }
+
+.summe-kcal {
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.summe-einheit {
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--text-leise);
+}
+
+.summe-makros {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.summe-makros p {
+  display: flex;
+  flex-direction: column;
+}
+
+.summe-wert {
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.summe-name {
+  font-size: 14px;
+  color: var(--text-leise);
+}
+
+.knopf-gross {
+  min-height: 56px;
+  font-size: 19px;
+}
+
+.heute-liste { margin-top: 14px; }
+
+/* ===== Eintragen-Dialog ===== */
+
+/* Oben am Bildschirm, damit die Tastatur nichts verdeckt */
+.dialog-oben {
+  margin-top: calc(12px + env(safe-area-inset-top));
+}
+
+.dialog-innen {
+  padding: 18px 16px 16px;
+}
+
+.liste-titel {
+  margin: 16px 4px 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-leise);
+}
+
+.platzhalter.klein { margin: 24px 0; }
+
+.abstand-oben { margin-top: 16px; }
+
+.zurueck {
+  min-height: 44px;
+  margin: -8px 0 6px -8px;
+  padding: 0 8px;
+  font: inherit;
+  color: var(--akzent);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.zurueck:focus-visible {
+  outline: 2px solid var(--akzent);
+  outline-offset: 0;
+}
+
+.menge-pro100 {
+  margin: -8px 0 14px;
+  font-size: 14px;
+  color: var(--text-leise);
+}
+
+.portionen {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.portionen:empty { display: none; }
+
+.portionen .knopf {
+  padding: 0 8px;
+  font-weight: 500;
+}
+
+.eingabe-gross {
+  min-height: 56px;
+  font-size: 22px;
+}
+
+/* Live-Vorschau der Nährwerte für die eingegebene Menge */
+.vorschau {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin: 4px 0 18px;
+  padding: 12px 8px;
+  text-align: center;
+  background: var(--hintergrund);
+  border-radius: 10px;
+}
+
+.vorschau p {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.vorschau-wert {
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.vorschau-name {
+  font-size: 13px;
+  color: var(--text-leise);
+}
+
+.vorschau.leer .vorschau-wert { color: var(--text-leise); }

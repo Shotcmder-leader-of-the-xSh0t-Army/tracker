@@ -188,3 +188,233 @@ export function pruefeLebensmittel(eingabe, vorhandene = [], eigeneId = null) {
   const ok = Object.keys(fehler).length === 0;
   return ok ? { ok, fehler, werte } : { ok, fehler };
 }
+
+// ===== Nährwerte und Tageseinträge =====
+
+const NAEHRWERTE = ['kcal', 'protein', 'carbs', 'fat'];
+
+/**
+ * Nährwerte für eine Menge: Wert pro 100 g × Gramm / 100.
+ * Ungerundet – gerundet wird erst in der Anzeige.
+ */
+export function naehrwerteFuer(pro100, gramm) {
+  const werte = {};
+  for (const n of NAEHRWERTE) werte[n] = (Number(pro100?.[n]) || 0) * gramm / 100;
+  return werte;
+}
+
+/** Summe von kcal, Protein, KH und Fett über alle Einträge. */
+export function summeEintraege(entries) {
+  const summe = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
+  for (const e of entries ?? []) {
+    for (const n of NAEHRWERTE) summe[n] += Number(e?.[n]) || 0;
+  }
+  return summe;
+}
+
+/** Gramm für die Anzeige: 60 → "60 g", 60.5 → "60,5 g". */
+export function grammText(gramm) {
+  const gerundet = Math.round(gramm * 10) / 10;
+  return `${formatZahl(gerundet, Number.isInteger(gerundet) ? 0 : 1)} g`;
+}
+
+// Größte Menge, die man auf einmal eintragen kann (schützt vor Tippfehlern wie 6000 statt 600)
+export const GRAMM_MAX = 5000;
+
+/**
+ * Prüft eine eingetippte Gramm-Menge.
+ * Ergebnis: { ok: true, gramm } oder { ok: false, fehler: "Text" }
+ */
+export function pruefeGramm(text) {
+  const t = String(text ?? '').trim();
+  if (t === '') return { ok: false, fehler: 'Bitte die Menge in Gramm eingeben.' };
+  const zahl = leseZahl(t);
+  if (zahl === null) return { ok: false, fehler: 'Das ist keine Zahl.' };
+  if (zahl <= 0) return { ok: false, fehler: 'Bitte mehr als 0 g eingeben.' };
+  if (zahl > GRAMM_MAX) return { ok: false, fehler: `Bitte höchstens ${formatZahl(GRAMM_MAX)} g eingeben.` };
+  return { ok: true, gramm: zahl };
+}
+
+// Mehrzahl von Portionsnamen für "2 Scheiben (100 g)". Hier ergänzen, wenn ein Name falsch aussieht.
+const PORTION_MEHRZAHL = {
+  wrap: 'Wraps', scoop: 'Scoops', riegel: 'Riegel', stück: 'Stück', el: 'EL', tl: 'TL',
+};
+
+export function portionMehrzahl(name) {
+  const bekannt = PORTION_MEHRZAHL[String(name).toLocaleLowerCase('de')];
+  if (bekannt) return bekannt;
+  return /e$/.test(name) ? `${name}n` : name; // Scheibe → Scheiben, Tasse → Tassen
+}
+
+/**
+ * Schnellknöpfe für Lebensmittel mit Portion:
+ * [{ text: "1 Riegel (55 g)", gramm: 55 }, { text: "2 Riegel (110 g)", gramm: 110 }]
+ */
+export function portionsKnoepfe(food) {
+  if (!food?.unit || !(food.unit.grams > 0)) return [];
+  return [1, 2].map((anzahl) => {
+    const gramm = food.unit.grams * anzahl;
+    const name = anzahl === 1 ? food.unit.name : portionMehrzahl(food.unit.name);
+    return { text: `${anzahl} ${name} (${grammText(gramm)})`, gramm };
+  });
+}
+
+/** Neue, eindeutige Kennung für einen Eintrag, z. B. "e-mbx2k9a0". */
+export function eintragsId(zeitstempel, vorhandeneIds = []) {
+  const belegt = new Set(vorhandeneIds);
+  const basis = `e-${Math.floor(zeitstempel).toString(36)}`;
+  if (!belegt.has(basis)) return basis;
+  for (let i = 2; ; i++) {
+    if (!belegt.has(`${basis}-${i}`)) return `${basis}-${i}`;
+  }
+}
+
+/**
+ * Tageseintrag für ein Lebensmittel. Speichert eine KOPIE der Nährwerte,
+ * damit spätere Änderungen am Lebensmittel alte Tage nicht verändern.
+ */
+export function neuerEintrag(food, gramm, zeit, id) {
+  return {
+    id,
+    time: zeit,
+    name: food.name,
+    grams: gramm,
+    ...naehrwerteFuer(food, gramm),
+    source: { type: 'food', id: food.id },
+  };
+}
+
+/** Ändert die Menge eines Eintrags. Rechnet anteilig aus der gespeicherten Kopie. */
+export function aendereGramm(entry, gramm) {
+  const faktor = entry.grams > 0 ? gramm / entry.grams : 0;
+  const neu = { ...entry, grams: gramm };
+  for (const n of NAEHRWERTE) neu[n] = (Number(entry[n]) || 0) * faktor;
+  return neu;
+}
+
+/** Einträge eines Tages, nach Uhrzeit sortiert (gleiche Uhrzeit: Reihenfolge des Eintragens). */
+export function eintraegeSortiert(day) {
+  return [...(day?.entries ?? [])].sort((a, b) => String(a.time).localeCompare(String(b.time)));
+}
+
+function leererTag() {
+  return { entries: [], training: null, weight: null, note: '' };
+}
+
+// Hat der Tag außer Einträgen noch andere Infos (Training, Gewicht, Notiz)?
+function hatTagesinfo(day) {
+  return day.training != null || day.weight != null || (day.note ?? '') !== '';
+}
+
+/** Neue Tage-Sammlung mit dem zusätzlichen Eintrag. Legt den Tag bei Bedarf an. */
+export function tageMitEintrag(days, tag, entry) {
+  const day = { ...leererTag(), ...(days?.[tag] ?? {}) };
+  return { ...days, [tag]: { ...day, entries: [...(day.entries ?? []), entry] } };
+}
+
+/** Neue Tage-Sammlung, in der der Eintrag (gleiche id) ersetzt ist. */
+export function tageMitGeaendertemEintrag(days, tag, entry) {
+  const day = days?.[tag];
+  if (!day) return { ...days };
+  return {
+    ...days,
+    [tag]: { ...day, entries: (day.entries ?? []).map((e) => (e.id === entry.id ? entry : e)) },
+  };
+}
+
+/**
+ * Neue Tage-Sammlung ohne den Eintrag. Ist der Tag danach leer und hat keine
+ * Tagesinfos, verschwindet er ganz (damit er nicht als "getrackt" zählt).
+ */
+export function tageOhneEintrag(days, tag, entryId) {
+  const day = days?.[tag];
+  const neu = { ...days };
+  if (!day) return neu;
+  const entries = (day.entries ?? []).filter((e) => e.id !== entryId);
+  if (entries.length === 0 && !hatTagesinfo(day)) delete neu[tag];
+  else neu[tag] = { ...day, entries };
+  return neu;
+}
+
+// ===== Zuletzt gegessen =====
+
+// So viele Einträge merkt sich "Zuletzt gegessen"
+export const ZULETZT_MAX = 12;
+
+/**
+ * Setzt etwas an den Anfang von "Zuletzt gegessen".
+ * eintrag: { type: "food", id, grams } – grams = zuletzt benutzte Menge.
+ * Doppelte (gleicher type + id) werden entfernt, höchstens ZULETZT_MAX bleiben.
+ */
+export function aktualisiereZuletzt(recent, eintrag) {
+  const alt = Array.isArray(recent) ? recent : [];
+  const rest = alt.filter((r) => !(r?.type === eintrag.type && r?.id === eintrag.id));
+  return [{ type: eintrag.type, id: eintrag.id, grams: eintrag.grams }, ...rest].slice(0, ZULETZT_MAX);
+}
+
+/**
+ * "Zuletzt gegessen" mit den zugehörigen Lebensmitteln.
+ * Gelöschte Lebensmittel fallen heraus. Ergebnis: [{ food, grams }]
+ */
+export function zuletztMitDaten(recent, foods) {
+  const nachId = new Map((foods ?? []).map((f) => [f.id, f]));
+  const liste = [];
+  for (const r of Array.isArray(recent) ? recent : []) {
+    if (r?.type !== 'food') continue; // Rezepte und Töpfe kommen in Schritt 5 und 6
+    const food = nachId.get(r.id);
+    if (food) liste.push({ food, grams: r.grams > 0 ? r.grams : null });
+  }
+  return liste;
+}
+
+/** Zuletzt benutzte Menge für ein Lebensmittel, sonst null. */
+export function zuletztGramm(recent, foodId) {
+  const r = (Array.isArray(recent) ? recent : []).find((x) => x?.type === 'food' && x?.id === foodId);
+  return r && r.grams > 0 ? r.grams : null;
+}
+
+// ===== Datum und Uhrzeit =====
+
+const WOCHENTAGE = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+
+function zweistellig(zahl) {
+  return String(zahl).padStart(2, '0');
+}
+
+/** Datum als Schlüssel "2026-11-26" – nach der Uhrzeit auf dem Gerät, nicht UTC. */
+export function datumsSchluessel(datum) {
+  return `${datum.getFullYear()}-${zweistellig(datum.getMonth() + 1)}-${zweistellig(datum.getDate())}`;
+}
+
+// "2026-11-26" → Datum um 12 Uhr mittags (mittags, damit Sommer-/Winterzeit nichts verschiebt)
+function ausSchluessel(schluessel) {
+  const [j, m, t] = String(schluessel).split('-').map(Number);
+  return new Date(j, m - 1, t, 12);
+}
+
+/** Tag um n Tage verschieben: verschiebeTag("2026-11-30", 1) → "2026-12-01". */
+export function verschiebeTag(schluessel, n) {
+  const d = ausSchluessel(schluessel);
+  d.setDate(d.getDate() + n);
+  return datumsSchluessel(d);
+}
+
+/**
+ * Text für die Datumszeile.
+ * Ergebnis: { titel, datum } – titel ist "Heute", "Gestern", "Morgen" oder "" (dann nur das Datum zeigen),
+ * datum ist z. B. "Mo, 24.11.2026".
+ */
+export function datumAnzeige(schluessel, heuteSchluessel) {
+  const d = ausSchluessel(schluessel);
+  const datum = `${WOCHENTAGE[d.getDay()]}, ${zweistellig(d.getDate())}.${zweistellig(d.getMonth() + 1)}.${d.getFullYear()}`;
+  let titel = '';
+  if (schluessel === heuteSchluessel) titel = 'Heute';
+  else if (schluessel === verschiebeTag(heuteSchluessel, -1)) titel = 'Gestern';
+  else if (schluessel === verschiebeTag(heuteSchluessel, 1)) titel = 'Morgen';
+  return { titel, datum };
+}
+
+/** Uhrzeit "07:05" nach der Uhr auf dem Gerät. */
+export function uhrzeit(datum) {
+  return `${zweistellig(datum.getHours())}:${zweistellig(datum.getMinutes())}`;
+}

@@ -1,7 +1,10 @@
 // Oberfläche der App. Rechnen passiert NICHT hier, sondern in logic.js.
 import {
-  anzahlText, filtereLebensmittel, formatZahl, neueId, pruefeLebensmittel,
-  rezepteMitLebensmittel, zahlFuerFeld,
+  aendereGramm, aktualisiereZuletzt, anzahlText, datumAnzeige, datumsSchluessel, eintraegeSortiert,
+  eintragsId, filtereLebensmittel, formatZahl, grammText, naehrwerteFuer, neueId, neuerEintrag,
+  portionsKnoepfe, pruefeGramm, pruefeLebensmittel, rezepteMitLebensmittel, summeEintraege,
+  tageMitEintrag, tageMitGeaendertemEintrag, tageOhneEintrag, uhrzeit, verschiebeTag, zahlFuerFeld,
+  zuletztGramm, zuletztMitDaten,
 } from './logic.js';
 import { BEREICHE, Arbeitsspeicher, fehlerText, lade, speichere, starte } from './storage.js';
 import { STARTDATEN } from './seed.js';
@@ -125,19 +128,24 @@ const LM_FELDER = ['name', 'kcal', 'protein', 'carbs', 'fat', 'unitName', 'unitG
 
 let bearbeiteId = null; // id des Lebensmittels im Formular, null = neues
 
-function lebensmittelZeile(food) {
-  const knopf = el('button', 'lm-zeile');
-  knopf.type = 'button';
-  knopf.dataset.id = food.id;
-
-  const links = el('span', 'lm-links');
+// Name eines Lebensmittels, bei geschätzten Werten mit "ca."-Schildchen
+function lebensmittelName(food) {
   const name = el('span', 'lm-name', food.name);
   if (food.note !== 'Etikett') {
     const ca = el('span', 'ca', 'ca.');
     ca.title = 'Geschätzter Wert – mit der Packung abgleichen';
     name.append(' ', ca);
   }
-  links.append(name);
+  return name;
+}
+
+function lebensmittelZeile(food) {
+  const knopf = el('button', 'lm-zeile');
+  knopf.type = 'button';
+  knopf.dataset.id = food.id;
+
+  const links = el('span', 'lm-links');
+  links.append(lebensmittelName(food));
   if (food.unit) {
     links.append(el('span', 'lm-portion', `1 ${food.unit.name} = ${formatZahl(food.unit.grams, food.unit.grams % 1 ? 1 : 0)} g`));
   }
@@ -295,6 +303,371 @@ lm.formular.addEventListener('input', (e) => {
 lm.abbrechen.addEventListener('click', () => lm.dialog.close());
 lm.loeschen.addEventListener('click', loescheLebensmittel);
 
+// ===== Heute-Tab =====
+
+const ht = {
+  zurueck: document.getElementById('tag-zurueck'),
+  vor: document.getElementById('tag-vor'),
+  datum: document.getElementById('tag-datum'),
+  titel: document.getElementById('tag-titel'),
+  unter: document.getElementById('tag-unter'),
+  kcal: document.getElementById('summe-kcal'),
+  protein: document.getElementById('summe-protein'),
+  carbs: document.getElementById('summe-carbs'),
+  fat: document.getElementById('summe-fat'),
+  eintragen: document.getElementById('eintragen-oeffnen'),
+  liste: document.getElementById('heute-liste'),
+  leer: document.getElementById('heute-leer'),
+};
+
+function heuteSchluessel() {
+  return datumsSchluessel(new Date());
+}
+
+let angezeigterTag = heuteSchluessel(); // Tag, der gerade auf der Heute-Seite zu sehen ist
+let folgtHeute = true; // true = es wird "heute" gezeigt → nach Mitternacht springt die App mit
+
+// Gramm-Angabe für Makros, z. B. "8,1 g" (geschütztes Leerzeichen: Zahl und g nie getrennt umbrechen)
+function makroText(wert) {
+  return `${formatZahl(wert, 1)} g`;
+}
+
+// Zeile in der Liste: links Name, darunter Zeile klein; rechts kcal und Protein
+function zeile(nameEl, unterText, werte) {
+  const knopf = el('button', 'lm-zeile');
+  knopf.type = 'button';
+  const links = el('span', 'lm-links');
+  links.append(nameEl, el('span', 'lm-portion', unterText));
+  const rechts = el('span', 'lm-rechts');
+  rechts.append(
+    el('span', 'lm-kcal', `${formatZahl(werte.kcal)} kcal`),
+    el('span', 'lm-protein', `${makroText(werte.protein)} Protein`),
+  );
+  knopf.append(links, rechts);
+  return knopf;
+}
+
+function eintragZeile(entry) {
+  const knopf = zeile(el('span', 'lm-name', entry.name), `${entry.time} · ${grammText(entry.grams)}`, entry);
+  knopf.dataset.id = entry.id;
+  const li = el('li');
+  li.append(knopf);
+  return li;
+}
+
+function zeigeHeute() {
+  const heute = heuteSchluessel();
+  folgtHeute = angezeigterTag === heute;
+
+  const anzeige = datumAnzeige(angezeigterTag, heute);
+  ht.titel.textContent = anzeige.titel || anzeige.datum;
+  ht.unter.textContent = anzeige.titel ? anzeige.datum : '';
+  ht.unter.hidden = !anzeige.titel;
+  ht.datum.setAttribute('aria-label', folgtHeute ? `Heute, ${anzeige.datum}` : `${anzeige.datum} – zurück zu heute`);
+
+  const eintraege = eintraegeSortiert(daten.days?.[angezeigterTag]);
+  const summe = summeEintraege(eintraege);
+  ht.kcal.textContent = formatZahl(summe.kcal);
+  ht.protein.textContent = makroText(summe.protein);
+  ht.carbs.textContent = makroText(summe.carbs);
+  ht.fat.textContent = makroText(summe.fat);
+
+  ht.liste.replaceChildren(...eintraege.map(eintragZeile));
+  ht.leer.hidden = eintraege.length > 0;
+}
+
+function geheZuTag(tag) {
+  angezeigterTag = tag;
+  zeigeHeute();
+}
+
+ht.zurueck.addEventListener('click', () => geheZuTag(verschiebeTag(angezeigterTag, -1)));
+ht.vor.addEventListener('click', () => geheZuTag(verschiebeTag(angezeigterTag, 1)));
+ht.datum.addEventListener('click', () => geheZuTag(heuteSchluessel()));
+ht.liste.addEventListener('click', (e) => {
+  const z = e.target.closest('.lm-zeile');
+  if (!z) return;
+  const entry = (daten.days?.[angezeigterTag]?.entries ?? []).find((x) => x.id === z.dataset.id);
+  if (entry) oeffneEintrag(entry);
+});
+
+// Wenn die App nach Mitternacht wieder geöffnet wird: "Heute" ist dann der neue Tag
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (folgtHeute) angezeigterTag = heuteSchluessel();
+  zeigeHeute();
+});
+
+// ----- Live-Vorschau der Nährwerte -----
+
+const VORSCHAU_FELDER = [
+  // [Wert, Beschriftung, Nachkommastellen, Einheit]
+  ['kcal', 'kcal', 0, ''],
+  ['protein', 'Protein', 1, ' g'],
+  ['carbs', 'KH', 1, ' g'],
+  ['fat', 'Fett', 1, ' g'],
+];
+
+// werte = null → Striche anzeigen (z. B. wenn noch keine gültige Menge eingegeben ist)
+function fuelleVorschau(container, werte) {
+  container.classList.toggle('leer', !werte);
+  container.replaceChildren(...VORSCHAU_FELDER.map(([schluessel, name, stellen, einheit]) => {
+    const p = el('p');
+    p.append(
+      el('span', 'vorschau-wert', werte ? `${formatZahl(werte[schluessel], stellen)}${einheit}` : '–'),
+      el('span', 'vorschau-name', name),
+    );
+    return p;
+  }));
+}
+
+// Zeigt den Fehler zu einem Gramm-Feld an (leerer Text = kein Fehler)
+function zeigeGrammFehler(feld, fehlerEl, text) {
+  fehlerEl.textContent = text;
+  if (text) feld.setAttribute('aria-invalid', 'true');
+  else feld.removeAttribute('aria-invalid');
+}
+
+function zeigeMeldung(meldungEl, text) {
+  meldungEl.textContent = text;
+  meldungEl.hidden = !text;
+}
+
+// ----- Eintragen-Dialog -----
+
+const ein = {
+  dialog: document.getElementById('eintragen-dialog'),
+  sucheTeil: document.getElementById('eintragen-suche-teil'),
+  suche: document.getElementById('eintragen-suche'),
+  listentitel: document.getElementById('eintragen-listentitel'),
+  liste: document.getElementById('eintragen-liste'),
+  leer: document.getElementById('eintragen-leer'),
+  schliessen: document.getElementById('eintragen-schliessen'),
+  mengeTeil: document.getElementById('eintragen-menge-teil'),
+  zurueck: document.getElementById('eintragen-zurueck'),
+  titel: document.getElementById('menge-titel'),
+  pro100: document.getElementById('menge-pro100'),
+  portionen: document.getElementById('menge-portionen'),
+  fehler: document.getElementById('menge-fehler'),
+  vorschau: document.getElementById('menge-vorschau'),
+  meldung: document.getElementById('menge-meldung'),
+  abbrechen: document.getElementById('menge-abbrechen'),
+};
+const einGramm = ein.mengeTeil.elements.gramm;
+
+let eintragenTag = null; // in welchen Tag eingetragen wird
+let gewaehlt = null; // ausgewähltes Lebensmittel
+
+function zuletztZeile({ food, grams }) {
+  const werte = grams ? naehrwerteFuer(food, grams) : food;
+  const knopf = zeile(lebensmittelName(food), grams ? grammText(grams) : 'pro 100 g', werte);
+  knopf.dataset.id = food.id;
+  if (grams) knopf.dataset.gramm = String(grams);
+  const li = el('li');
+  li.append(knopf);
+  return li;
+}
+
+function zeigeAuswahl() {
+  const sucht = ein.suche.value.trim() !== '';
+  if (!sucht) {
+    const zuletzt = zuletztMitDaten(daten.recent, daten.foods);
+    ein.listentitel.textContent = 'Zuletzt gegessen';
+    ein.listentitel.hidden = zuletzt.length === 0;
+    ein.liste.replaceChildren(...zuletzt.map(zuletztZeile));
+    ein.leer.textContent = 'Tippe oben den Namen eines Lebensmittels ein.';
+    ein.leer.hidden = zuletzt.length > 0;
+  } else {
+    const treffer = filtereLebensmittel(daten.foods, ein.suche.value);
+    ein.listentitel.textContent = 'Lebensmittel · Werte pro 100 g';
+    ein.listentitel.hidden = treffer.length === 0;
+    ein.liste.replaceChildren(...treffer.map(lebensmittelZeile));
+    ein.leer.textContent = 'Nichts gefunden. Neue Lebensmittel legst du im Tab „Lebensmittel“ an.';
+    ein.leer.hidden = treffer.length > 0;
+  }
+}
+
+function zeigeSuchTeil() {
+  ein.mengeTeil.hidden = true;
+  ein.sucheTeil.hidden = false;
+  zeigeAuswahl();
+  ein.suche.focus(); // Tastatur geht sofort auf
+}
+
+function oeffneEintragen() {
+  eintragenTag = angezeigterTag;
+  gewaehlt = null;
+  ein.suche.value = '';
+  ein.dialog.showModal();
+  zeigeSuchTeil();
+  ein.dialog.scrollTop = 0;
+}
+
+function aktualisiereMengeVorschau() {
+  const p = pruefeGramm(einGramm.value);
+  fuelleVorschau(ein.vorschau, p.ok && gewaehlt ? naehrwerteFuer(gewaehlt, p.gramm) : null);
+}
+
+function waehleLebensmittel(food, gramm) {
+  gewaehlt = food;
+  ein.titel.replaceChildren(lebensmittelName(food));
+  ein.pro100.textContent = `pro 100 g: ${formatZahl(food.kcal)} kcal · ${makroText(food.protein)} Protein · ` +
+    `${makroText(food.carbs)} KH · ${makroText(food.fat)} Fett`;
+
+  ein.portionen.replaceChildren(...portionsKnoepfe(food).map((p) => {
+    const knopf = el('button', 'knopf knopf-zweit', p.text);
+    knopf.type = 'button';
+    knopf.addEventListener('click', () => {
+      einGramm.value = zahlFuerFeld(p.gramm);
+      zeigeGrammFehler(einGramm, ein.fehler, '');
+      aktualisiereMengeVorschau();
+    });
+    return knopf;
+  }));
+
+  einGramm.value = gramm ? zahlFuerFeld(gramm) : '';
+  zeigeGrammFehler(einGramm, ein.fehler, '');
+  zeigeMeldung(ein.meldung, '');
+  aktualisiereMengeVorschau();
+
+  ein.sucheTeil.hidden = true;
+  ein.mengeTeil.hidden = false;
+  ein.dialog.scrollTop = 0;
+  einGramm.focus(); // Zahlentastatur geht auf
+  einGramm.select(); // vorbefüllte Menge kann direkt überschrieben werden
+}
+
+function trageEin(event) {
+  event.preventDefault();
+  if (!gewaehlt) return;
+  const p = pruefeGramm(einGramm.value);
+  if (!p.ok) {
+    zeigeGrammFehler(einGramm, ein.fehler, p.fehler);
+    einGramm.focus();
+    return;
+  }
+
+  const jetzt = new Date();
+  const vorhandeneIds = (daten.days?.[eintragenTag]?.entries ?? []).map((e) => e.id);
+  const entry = neuerEintrag(gewaehlt, p.gramm, uhrzeit(jetzt), eintragsId(jetzt.getTime(), vorhandeneIds));
+
+  if (!speichern('days', tageMitEintrag(daten.days, eintragenTag, entry))) {
+    zeigeMeldung(ein.meldung, speicherHinweis);
+    return;
+  }
+  // Klappt "Zuletzt gegessen" nicht, ist der Eintrag trotzdem gespeichert (Hinweis erscheint oben)
+  speichern('recent', aktualisiereZuletzt(daten.recent, { type: 'food', id: gewaehlt.id, grams: p.gramm }));
+
+  ein.dialog.close();
+  zeigeHeute();
+  zeigeDatenstand();
+}
+
+ht.eintragen.addEventListener('click', oeffneEintragen);
+ein.suche.addEventListener('input', zeigeAuswahl);
+ein.suche.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') ein.suche.blur(); // Tastatur auf dem Handy schließen
+});
+ein.liste.addEventListener('click', (e) => {
+  const z = e.target.closest('.lm-zeile');
+  if (!z) return;
+  const food = daten.foods.find((x) => x.id === z.dataset.id);
+  if (!food) return;
+  // Menge vorbefüllen: zuletzt benutzte Menge, sonst eine Portion, sonst leer
+  const gramm = Number(z.dataset.gramm) || zuletztGramm(daten.recent, food.id) || food.unit?.grams || null;
+  waehleLebensmittel(food, gramm);
+});
+ein.schliessen.addEventListener('click', () => ein.dialog.close());
+ein.zurueck.addEventListener('click', zeigeSuchTeil);
+ein.abbrechen.addEventListener('click', () => ein.dialog.close());
+einGramm.addEventListener('input', () => {
+  zeigeGrammFehler(einGramm, ein.fehler, '');
+  aktualisiereMengeVorschau();
+});
+ein.mengeTeil.addEventListener('submit', trageEin);
+
+// ----- Eintrag ändern oder löschen -----
+
+const ed = {
+  dialog: document.getElementById('eintrag-dialog'),
+  formular: document.getElementById('eintrag-formular'),
+  titel: document.getElementById('eintrag-titel'),
+  info: document.getElementById('eintrag-info'),
+  fehler: document.getElementById('eintrag-fehler'),
+  vorschau: document.getElementById('eintrag-vorschau'),
+  meldung: document.getElementById('eintrag-meldung'),
+  abbrechen: document.getElementById('eintrag-abbrechen'),
+  loeschen: document.getElementById('eintrag-loeschen'),
+};
+const edGramm = ed.formular.elements.gramm;
+
+let bearbeitet = null; // { tag, entry } – der Eintrag im Dialog
+
+function oeffneEintrag(entry) {
+  bearbeitet = { tag: angezeigterTag, entry };
+  ed.titel.textContent = entry.name;
+  ed.info.textContent = `Eingetragen um ${entry.time} · bisher ${grammText(entry.grams)}`;
+  edGramm.value = zahlFuerFeld(entry.grams);
+  zeigeGrammFehler(edGramm, ed.fehler, '');
+  zeigeMeldung(ed.meldung, '');
+  aktualisiereEintragVorschau();
+  ed.dialog.showModal();
+  ed.titel.focus(); // Tastatur erst, wenn man ins Feld tippt
+}
+
+function aktualisiereEintragVorschau() {
+  const p = pruefeGramm(edGramm.value);
+  fuelleVorschau(ed.vorschau, p.ok && bearbeitet ? aendereGramm(bearbeitet.entry, p.gramm) : null);
+}
+
+function speichereEintrag(event) {
+  event.preventDefault();
+  if (!bearbeitet) return;
+  const p = pruefeGramm(edGramm.value);
+  if (!p.ok) {
+    zeigeGrammFehler(edGramm, ed.fehler, p.fehler);
+    edGramm.focus();
+    return;
+  }
+  const neu = aendereGramm(bearbeitet.entry, p.gramm);
+  if (speichern('days', tageMitGeaendertemEintrag(daten.days, bearbeitet.tag, neu))) {
+    ed.dialog.close();
+    zeigeHeute();
+  } else {
+    zeigeMeldung(ed.meldung, speicherHinweis);
+  }
+}
+
+async function loescheEintrag() {
+  if (!bearbeitet) return;
+  const { tag, entry } = bearbeitet;
+  const antwort = await frage({
+    titel: 'Eintrag löschen?',
+    text: `„${entry.name}“ (${grammText(entry.grams)}, ${formatZahl(entry.kcal)} kcal) wird aus diesem Tag gelöscht.`,
+    knoepfe: [
+      { text: 'Abbrechen', wert: 'nein' },
+      { text: 'Löschen', wert: 'ja', art: 'gefahr' },
+    ],
+  });
+  if (antwort !== 'ja') return;
+
+  if (speichern('days', tageOhneEintrag(daten.days, tag, entry.id))) {
+    ed.dialog.close();
+    zeigeHeute();
+    zeigeDatenstand();
+  } else {
+    zeigeMeldung(ed.meldung, speicherHinweis);
+  }
+}
+
+edGramm.addEventListener('input', () => {
+  zeigeGrammFehler(edGramm, ed.fehler, '');
+  aktualisiereEintragVorschau();
+});
+ed.formular.addEventListener('submit', speichereEintrag);
+ed.abbrechen.addEventListener('click', () => ed.dialog.close());
+ed.loeschen.addEventListener('click', loescheEintrag);
+
 // ===== Tabs =====
 
 // Die vier Tabs: Kennung (steht in der Adresse, z. B. #kochen) → Überschrift oben
@@ -335,3 +708,4 @@ zeigeSeite();
 zeigeHinweise();
 zeigeDatenstand();
 zeigeLebensmittel();
+zeigeHeute();
