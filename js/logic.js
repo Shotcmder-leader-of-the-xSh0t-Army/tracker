@@ -302,7 +302,8 @@ function leererTag() {
 }
 
 // Hat der Tag außer Einträgen noch andere Infos (Training, Gewicht, Notiz)?
-function hatTagesinfo(day) {
+export function hatTagesinfo(day) {
+  if (!day) return false;
   return day.training != null || day.weight != null || (day.note ?? '') !== '';
 }
 
@@ -885,11 +886,12 @@ export function pruefeBackup(text, aktuelleVersion) {
   try {
     wert = JSON.parse(roh.replace(/^\uFEFF/, ''));
   } catch {
-    if (roh.includes('tracker-produkte')) {
-      return { ok: false, fehler: 'Das ist eine Produktliste von Claude, kein Backup. Es wurde nichts verändert.' };
-    }
+    // Export zuerst prüfen: Sein „Hinweis für Claude“ erwähnt auch „tracker-produkte“
     if (roh.includes('tracker-export')) {
       return { ok: false, fehler: 'Das ist ein Export für Claude, kein Backup. Es wurde nichts verändert.' };
+    }
+    if (roh.includes('tracker-produkte')) {
+      return { ok: false, fehler: 'Das ist eine Produktliste von Claude, kein Backup. Es wurde nichts verändert.' };
     }
     return { ok: false, fehler: keinBackup };
   }
@@ -963,4 +965,290 @@ export function backupZeitText(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   return `${zweistellig(d.getDate())}.${zweistellig(d.getMonth() + 1)}.${d.getFullYear()}, ${uhrzeit(d)}`;
+}
+
+// ===== Tagesinfo (Schritt 9): Training, Gewicht, Notiz =====
+
+// Grenzen für die Tagesinfo. Hier ändern, falls nötig.
+export const TAGESINFO_GRENZEN = { gewichtMin: 20, gewichtMax: 400, beschreibungMax: 60, notizMax: 200 };
+
+// Text in eine Zeile bringen: Leerzeichen am Rand weg, mehrere Leerzeichen/Zeilenumbrüche → eins
+function einzeilig(text) {
+  return String(text ?? '').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Prüft die Eingaben aus dem Tagesinfo-Dialog.
+ * eingabe: { training: true/false, beschreibung, gewicht, notiz } – Texte aus den Feldern
+ * Ergebnis: { ok, fehler: { beschreibung?, gewicht?, notiz? }, werte? }
+ * werte: { training: null | "Beine" | "", weight: null | 84.2, note: "" }
+ *   training: null = Ruhetag, "" = Training ohne Beschreibung (wie in PLAN.md Abschnitt 3)
+ */
+export function pruefeTagesinfo(eingabe) {
+  const g = TAGESINFO_GRENZEN;
+  const fehler = {};
+  const werte = {};
+
+  const beschreibung = einzeilig(eingabe?.beschreibung);
+  if (!eingabe?.training) {
+    werte.training = null;
+  } else if (beschreibung.length > g.beschreibungMax) {
+    fehler.beschreibung = `Bitte höchstens ${g.beschreibungMax} Zeichen.`;
+  } else {
+    werte.training = beschreibung;
+  }
+
+  const text = String(eingabe?.gewicht ?? '').trim();
+  const gewicht = leseZahl(text.replace(/\s*kg$/i, ''));
+  if (text === '') werte.weight = null;
+  else if (gewicht === null) fehler.gewicht = 'Das ist keine Zahl.';
+  else if (gewicht < g.gewichtMin || gewicht > g.gewichtMax) {
+    fehler.gewicht = `Bitte ein Gewicht von ${g.gewichtMin} bis ${g.gewichtMax} kg eingeben – oder leer lassen.`;
+  } else werte.weight = gewicht;
+
+  const notiz = einzeilig(eingabe?.notiz);
+  if (notiz.length > g.notizMax) fehler.notiz = `Bitte höchstens ${g.notizMax} Zeichen.`;
+  else werte.note = notiz;
+
+  const ok = Object.keys(fehler).length === 0;
+  return ok ? { ok, fehler, werte } : { ok, fehler };
+}
+
+/**
+ * Neue Tage-Sammlung mit geänderter Tagesinfo. Einträge bleiben unverändert.
+ * Hat der Tag danach weder Einträge noch Infos, verschwindet er (zählt nicht als "getrackt").
+ */
+export function tageMitTagesinfo(days, tag, werte) {
+  const day = { ...leererTag(), ...(days?.[tag] ?? {}) };
+  const neuerTag = { ...day, training: werte.training, weight: werte.weight, note: werte.note };
+  const neu = { ...days };
+  if ((neuerTag.entries ?? []).length === 0 && !hatTagesinfo(neuerTag)) delete neu[tag];
+  else neu[tag] = neuerTag;
+  return neu;
+}
+
+/** Gewicht als Text: 84.2 → "84,2 kg" */
+export function gewichtText(kg) {
+  return `${formatZahl(kg, 1)} kg`;
+}
+
+/**
+ * Tagesinfo als eine Zeile für die Heute-Seite, z. B. "Training: Beine · 84,2 kg · krank".
+ * Ohne Infos: "Ruhetag".
+ */
+export function tagesinfoText(day) {
+  const training = day?.training;
+  const teile = [training == null ? 'Ruhetag' : (training === '' ? 'Training' : `Training: ${training}`)];
+  if (typeof day?.weight === 'number') teile.push(gewichtText(day.weight));
+  if ((day?.note ?? '') !== '') teile.push(day.note);
+  return teile.join(' · ');
+}
+
+// ===== Export für Claude (Schritt 9, Format „tracker-export v1“, PLAN.md 9.1) =====
+//
+// ACHTUNG: Das Format ist ein fester Vertrag mit Claude im Chat. Nicht ändern,
+// ohne vorher zu fragen. Bei Änderungen: Versionsnummer erhöhen (v2).
+
+export const EXPORT_MARKE = '<!-- tracker-export v1 -->';
+
+// Zeitraum-Auswahl im Export-Dialog (Anzahl Tage bis einschließlich heute)
+export const EXPORT_ZEITRAEUME = [7, 14, 30];
+
+// Höchstens so viele Tage auf einmal (eigener Zeitraum)
+export const EXPORT_TAGE_MAX = 366;
+
+const SCHLUESSEL_MUSTER = /^\d{4}-\d{2}-\d{2}$/;
+
+function gueltigerSchluessel(schluessel) {
+  return SCHLUESSEL_MUSTER.test(String(schluessel ?? '')) &&
+    datumsSchluessel(ausSchluessel(schluessel)) === schluessel; // z. B. 2026-02-30 gibt es nicht
+}
+
+/** Alle Tage von … bis (einschließlich) als Schlüssel-Liste (höchstens EXPORT_TAGE_MAX + 1). */
+export function tageImZeitraum(von, bis) {
+  const tage = [];
+  for (let t = von; t <= bis && tage.length <= EXPORT_TAGE_MAX; t = verschiebeTag(t, 1)) tage.push(t);
+  return tage;
+}
+
+/**
+ * Zeitraum für den Export.
+ * auswahl: 7, 14, 30 (= so viele Tage bis einschließlich heute) oder "eigen" (dann von/bis nötig)
+ * Ergebnis: { ok: true, von, bis, anzahl } oder { ok: false, fehler: "Text" }
+ */
+export function exportZeitraum(auswahl, heuteSchluessel, von = '', bis = '') {
+  if (auswahl !== 'eigen') {
+    const n = Number(auswahl);
+    if (!Number.isInteger(n) || n < 1) return { ok: false, fehler: 'Bitte einen Zeitraum wählen.' };
+    return { ok: true, von: verschiebeTag(heuteSchluessel, -(n - 1)), bis: heuteSchluessel, anzahl: n };
+  }
+  if (!von) return { ok: false, fehler: 'Bitte wähle, ab welchem Tag.' };
+  if (!bis) return { ok: false, fehler: 'Bitte wähle, bis zu welchem Tag.' };
+  if (!gueltigerSchluessel(von) || !gueltigerSchluessel(bis)) return { ok: false, fehler: 'Das Datum ist unlesbar.' };
+  if (von > bis) return { ok: false, fehler: '„Von“ liegt nach „Bis“. Bitte tausche die beiden Tage.' };
+  const anzahl = tageImZeitraum(von, bis).length;
+  if (anzahl > EXPORT_TAGE_MAX) return { ok: false, fehler: `Bitte höchstens ${EXPORT_TAGE_MAX} Tage auf einmal.` };
+  return { ok: true, von, bis, anzahl };
+}
+
+// Tag mit Einträgen = "getrackt"
+function istGetrackt(day) {
+  return (day?.entries ?? []).length > 0;
+}
+
+/** Zahlen für die Vorschau im Dialog: { tage, getrackt } */
+export function exportUebersicht(days, von, bis) {
+  const tage = tageImZeitraum(von, bis);
+  return { tage: tage.length, getrackt: tage.filter((t) => istGetrackt(days?.[t])).length };
+}
+
+/** Dateiname, z. B. "ernaehrung_2026-11-18_bis_2026-11-24.md" */
+export function exportDateiname(von, bis) {
+  return `ernaehrung_${von}_bis_${bis}.md`;
+}
+
+/** "2026-11-18" → "18.11.2026" */
+export function datumLang(schluessel) {
+  const [j, m, t] = String(schluessel).split('-');
+  return `${t}.${m}.${j}`;
+}
+
+// "2026-11-18" → "Mo 18.11."
+function tagKurz(schluessel) {
+  const d = ausSchluessel(schluessel);
+  return `${WOCHENTAGE[d.getDay()]} ${zweistellig(d.getDate())}.${zweistellig(d.getMonth() + 1)}.`;
+}
+
+// Text für eine Tabellenzelle: einzeilig, ohne senkrechten Strich (der würde die Tabelle zerbrechen)
+function zelle(text) {
+  return einzeilig(text).replace(/\|/g, '/');
+}
+
+// Tabellenzeile: "| a | b | |" (leere Zellen mit genau einem Leerzeichen, wie im Muster)
+function tabellenZeile(zellen) {
+  return `|${zellen.map((z) => (z === '' ? ' ' : ` ${z} `)).join('|')}|`;
+}
+
+// Gerundete Zahl für den Export: kcal und Makros als ganze Zahlen ("2.480", "158")
+function exportZahl(wert) {
+  return formatZahl(Number(wert) || 0, 0);
+}
+
+function trainingSpalte(training) {
+  if (training == null) return '–';
+  return training === '' ? 'Training' : zelle(training);
+}
+
+function trainingUeberschrift(training) {
+  if (training == null) return 'Ruhetag';
+  return training === '' ? 'Training' : `Training: ${einzeilig(training)}`;
+}
+
+// Ziele als Zeile mit normalen Leerzeichen, z. B. "2.600 kcal · 160 g Protein · 280 g KH · 85 g Fett"
+function exportZieleText(goals) {
+  if (!hatZiele(goals)) return 'keine festgelegt';
+  const namen = { kcal: 'kcal', protein: 'g Protein', carbs: 'g KH', fat: 'g Fett' };
+  return ZIEL_FELDER
+    .filter((feld) => zielWert(goals, feld) !== null)
+    .map((feld) => `${zielZahl(goals[feld])} ${namen[feld]}`)
+    .join(' · ');
+}
+
+function durchschnitt(summen) {
+  const d = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
+  for (const s of summen) for (const n of NAEHRWERTE) d[n] += s[n] / summen.length;
+  return d;
+}
+
+function summenZellen(werte) {
+  return NAEHRWERTE.map((n) => exportZahl(werte[n]));
+}
+
+// Name eines Eintrags im Export. Topf-Einträge mit Kochdatum: "Kichererbsen-Curry (Topf vom 17.11.)"
+function eintragName(entry, toepfeNachId) {
+  const name = zelle(entry.name);
+  if (entry.source?.type !== 'batch') return name;
+  const datum = toepfeNachId.get(entry.source.id)?.date;
+  if (!gueltigerSchluessel(datum)) return name;
+  const [, m, t] = datum.split('-');
+  return `${name} (Topf vom ${t}.${m}.)`;
+}
+
+function eintragMenge(entry) {
+  return entry.portions > 0 ? portionenText(entry.portions) : grammText(Number(entry.grams) || 0);
+}
+
+/**
+ * Erstellt den Export für Claude als Markdown-Text (Format „tracker-export v1“, PLAN.md 9.1).
+ * daten: { days, foods, batches, goals }
+ * von, bis: "2026-11-18" (einschließlich)
+ * mitEinzelnen: true = Abschnitt "Einzelne Tage" mit allen Einträgen
+ */
+export function erstelleExport(daten, von, bis, mitEinzelnen) {
+  const days = daten?.days ?? {};
+  const tage = tageImZeitraum(von, bis);
+  const getrackt = tage.filter((t) => istGetrackt(days[t]));
+  const summeVon = (t) => summeEintraege(days[t].entries);
+  const z = [];
+
+  // Kopf
+  z.push('# Ernährungs-Export', EXPORT_MARKE, '');
+  z.push(`Zeitraum: ${datumLang(von)} – ${datumLang(bis)} (${anzahlText(tage.length, 'Tag', 'Tage')}, davon ${formatZahl(getrackt.length)} mit Einträgen)`);
+  z.push(`Tagesziele: ${exportZieleText(daten?.goals)}`);
+  z.push('Alle Werte gerundet. Tage ohne Einträge wurden nicht getrackt (nicht: nichts gegessen).', '');
+
+  // Überblick: jeder Tag im Zeitraum
+  z.push('## Überblick', '');
+  z.push('| Tag | Training | kcal | Protein | KH | Fett | Gewicht | Notiz |');
+  z.push('|---|---|---:|---:|---:|---:|---:|---|');
+  for (const t of tage) {
+    const day = days[t];
+    const gewicht = typeof day?.weight === 'number' ? formatZahl(day.weight, 1) : '';
+    const werte = istGetrackt(day) ? summenZellen(summeVon(t)) : ['nicht getrackt', '', '', ''];
+    z.push(tabellenZeile([tagKurz(t), trainingSpalte(day?.training), ...werte, gewicht, zelle(day?.note)]));
+  }
+
+  // Durchschnitte nur über getrackte Tage
+  const durchschnittZeile = (titel, liste) =>
+    tabellenZeile([`**${titel}**`, '', ...summenZellen(durchschnitt(liste.map(summeVon))), '', '']);
+  if (getrackt.length === 0) {
+    z.push(tabellenZeile(['**Ø alle getrackten Tage**', '', '–', '–', '–', '–', '', '']));
+  } else {
+    z.push(durchschnittZeile('Ø alle getrackten Tage', getrackt));
+    const training = getrackt.filter((t) => days[t].training != null);
+    const ruhe = getrackt.filter((t) => days[t].training == null);
+    if (training.length > 0) z.push(durchschnittZeile('Ø Trainingstage', training));
+    if (ruhe.length > 0) z.push(durchschnittZeile('Ø Ruhetage', ruhe));
+  }
+  z.push('');
+
+  // Einzelne Tage (nur mit Schalter, nur getrackte Tage)
+  if (mitEinzelnen && getrackt.length > 0) {
+    const toepfeNachId = new Map((daten?.batches ?? []).map((b) => [b.id, b]));
+    z.push('## Einzelne Tage', '');
+    for (const t of getrackt) {
+      const day = days[t];
+      z.push(`### ${tagKurz(t)} – ${trainingUeberschrift(day.training)}`);
+      z.push('| Uhrzeit | Was | Menge | kcal | Protein | KH | Fett |');
+      z.push('|---|---|---:|---:|---:|---:|---:|');
+      for (const e of eintraegeSortiert(day)) {
+        z.push(tabellenZeile([zelle(e.time), eintragName(e, toepfeNachId), eintragMenge(e), ...summenZellen(e)]));
+      }
+      const s = summeVon(t);
+      z.push('', `**Summe:** ${exportZahl(s.kcal)} kcal · ${exportZahl(s.protein)} g Protein · ${exportZahl(s.carbs)} g KH · ${exportZahl(s.fat)} g Fett`, '');
+    }
+  }
+
+  // Meine Produkte
+  const produkte = [...(daten?.foods ?? [])].sort(nachName).map((f) => einzeilig(f.name));
+  z.push('## Meine Produkte', produkte.length > 0 ? produkte.join(', ') : '(noch keine)', '');
+
+  // Hinweis für Claude – steht IMMER drin, damit jeder neue Chat das Import-Format kennt
+  z.push('## Hinweis für Claude');
+  z.push('Wenn du mir neue Produkte für die App vorschlägst, liefere sie als Datei im Format');
+  z.push('„tracker-produkte v1“ (Markdown-Tabelle, Werte pro 100 g):');
+  z.push('| Name | kcal | Protein | KH | Fett | Portion | Portion g | Quelle |');
+  z.push('Quelle ist „Etikett“ oder „ca.“. Prüfe die Liste „Meine Produkte“, um Doppelte zu vermeiden.');
+
+  return `${z.join('\n')}\n`;
 }

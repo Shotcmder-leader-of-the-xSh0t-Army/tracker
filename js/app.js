@@ -9,6 +9,8 @@ import {
   verschiebeTag, zahlFuerFeld, zielFortschritt, zielRestText, zielWert, zielZahl, zieleText, zuletztGramm,
   zuletztMitDaten, zuletztPortionen, pruefeZiele, ZIEL_FELDER,
   backupDateiname, backupText, backupUebersicht, backupZeitText, erstelleBackup, pruefeBackup, uebersichtText,
+  hatTagesinfo, pruefeTagesinfo, tageMitTagesinfo, tagesinfoText,
+  datumLang, erstelleExport, exportDateiname, exportUebersicht, exportZeitraum,
 } from './logic.js';
 import {
   AKTUELLE_VERSION, BEREICHE, Arbeitsspeicher, ersetzeAlles, fehlerText, lade, migriereBackup, speichere, starte,
@@ -324,6 +326,9 @@ const ht = {
   kcalRest: document.getElementById('rest-kcal'),
   makros: document.getElementById('summe-makros'),
   zieleFestlegen: document.getElementById('ziele-festlegen'),
+  tagesinfo: document.getElementById('tagesinfo'),
+  tagesinfoText: document.getElementById('tagesinfo-text'),
+  tagesinfoTipp: document.getElementById('tagesinfo-tipp'),
   eintragen: document.getElementById('eintragen-oeffnen'),
   liste: document.getElementById('heute-liste'),
   leer: document.getElementById('heute-leer'),
@@ -379,9 +384,15 @@ function zeigeHeute() {
   ht.unter.hidden = !anzeige.titel;
   ht.datum.setAttribute('aria-label', folgtHeute ? `Heute, ${anzeige.datum}` : `${anzeige.datum} – zurück zu heute`);
 
-  const eintraege = eintraegeSortiert(daten.days?.[angezeigterTag]);
+  const day = daten.days?.[angezeigterTag];
+  const eintraege = eintraegeSortiert(day);
   const summe = summeEintraege(eintraege);
   zeigeSummeUndZiele(summe, daten.goals);
+
+  // Tagesinfo-Zeile: ohne Infos "Ruhetag – antippen zum Ergänzen"
+  ht.tagesinfoText.textContent = tagesinfoText(day);
+  ht.tagesinfoTipp.hidden = hatTagesinfo(day);
+  ht.tagesinfo.setAttribute('aria-label', `Tagesinfo: ${tagesinfoText(day)} – bearbeiten`);
 
   ht.liste.replaceChildren(...eintraege.map(eintragZeile));
   ht.leer.hidden = eintraege.length > 0;
@@ -455,6 +466,7 @@ ht.zurueck.addEventListener('click', () => geheZuTag(verschiebeTag(angezeigterTa
 ht.vor.addEventListener('click', () => geheZuTag(verschiebeTag(angezeigterTag, 1)));
 ht.datum.addEventListener('click', () => geheZuTag(heuteSchluessel()));
 ht.zieleFestlegen.addEventListener('click', () => oeffneZiele());
+ht.tagesinfo.addEventListener('click', () => oeffneTagesinfo());
 ht.liste.addEventListener('click', (e) => {
   const z = e.target.closest('.lm-zeile');
   if (!z) return;
@@ -918,6 +930,111 @@ edGramm.addEventListener('input', () => {
 ed.formular.addEventListener('submit', speichereEintrag);
 ed.abbrechen.addEventListener('click', () => ed.dialog.close());
 ed.loeschen.addEventListener('click', loescheEintrag);
+
+// ===== Heute-Tab: Tagesinfo (Training, Gewicht, Notiz) =====
+
+const ti = {
+  dialog: document.getElementById('ti-dialog'),
+  formular: document.getElementById('ti-formular'),
+  titel: document.getElementById('ti-titel'),
+  datum: document.getElementById('ti-datum'),
+  beschreibungFeld: document.getElementById('ti-beschreibung-feld'),
+  meldung: document.getElementById('ti-meldung'),
+  abbrechen: document.getElementById('ti-abbrechen'),
+  leeren: document.getElementById('ti-leeren'),
+};
+
+const TI_FELDER = ['beschreibung', 'gewicht', 'notiz'];
+
+let tiTag = null; // Tag, dessen Tagesinfo im Dialog bearbeitet wird
+
+// Feld "Was?" nur bei Training zeigen
+function zeigeTrainingFeld() {
+  ti.beschreibungFeld.hidden = ti.formular.elements.training.value !== 'ja';
+}
+
+function zeigeTagesinfoFehler(fehler) {
+  for (const feld of TI_FELDER) {
+    ti.formular.querySelector(`[data-fehler-fuer="${feld}"]`).textContent = fehler[feld] ?? '';
+    const eingabe = ti.formular.elements[feld];
+    if (fehler[feld]) eingabe.setAttribute('aria-invalid', 'true');
+    else eingabe.removeAttribute('aria-invalid');
+  }
+}
+
+function oeffneTagesinfo() {
+  tiTag = angezeigterTag;
+  const day = daten.days?.[tiTag];
+  const f = ti.formular.elements;
+  f.training.value = day?.training != null ? 'ja' : 'nein';
+  f.beschreibung.value = day?.training ?? '';
+  f.gewicht.value = typeof day?.weight === 'number' ? zahlFuerFeld(day.weight) : '';
+  f.notiz.value = day?.note ?? '';
+  const anzeige = datumAnzeige(tiTag, heuteSchluessel());
+  ti.datum.textContent = anzeige.titel ? `${anzeige.titel}, ${anzeige.datum}` : anzeige.datum;
+  zeigeTrainingFeld();
+  zeigeTagesinfoFehler({});
+  zeigeMeldung(ti.meldung, '');
+  ti.leeren.hidden = !hatTagesinfo(day);
+  ti.dialog.showModal();
+  ti.titel.focus(); // Tastatur nicht gleich aufklappen
+}
+
+// Speichert die Tagesinfo des Tags im Dialog. true = hat geklappt
+function speichereTagesinfoWerte(werte) {
+  if (speichern('days', tageMitTagesinfo(daten.days, tiTag, werte))) {
+    ti.dialog.close();
+    zeigeHeute();
+    zeigeDatenstand();
+    return true;
+  }
+  zeigeMeldung(ti.meldung, speicherHinweis);
+  return false;
+}
+
+function speichereTagesinfo(event) {
+  event.preventDefault();
+  const f = ti.formular.elements;
+  const ergebnis = pruefeTagesinfo({
+    training: f.training.value === 'ja',
+    beschreibung: f.beschreibung.value,
+    gewicht: f.gewicht.value,
+    notiz: f.notiz.value,
+  });
+  zeigeTagesinfoFehler(ergebnis.fehler);
+  if (!ergebnis.ok) {
+    zeigeMeldung(ti.meldung, '');
+    f[TI_FELDER.find((feld) => ergebnis.fehler[feld])].focus();
+    return;
+  }
+  speichereTagesinfoWerte(ergebnis.werte);
+}
+
+async function leereTagesinfo() {
+  const antwort = await frage({
+    titel: 'Tagesinfo leeren?',
+    text: 'Training, Gewicht und Notiz für diesen Tag werden entfernt. Deine Einträge bleiben unverändert.',
+    knoepfe: [
+      { text: 'Abbrechen', wert: 'nein' },
+      { text: 'Leeren', wert: 'ja', art: 'gefahr' },
+    ],
+  });
+  if (antwort === 'ja') speichereTagesinfoWerte({ training: null, weight: null, note: '' });
+}
+
+ti.formular.addEventListener('change', (e) => {
+  if (e.target.name !== 'training') return;
+  zeigeTrainingFeld();
+  if (e.target.value === 'ja') ti.formular.elements.beschreibung.focus();
+});
+ti.formular.addEventListener('input', (e) => {
+  const fehlerEl = ti.formular.querySelector(`[data-fehler-fuer="${e.target.name}"]`);
+  if (fehlerEl) fehlerEl.textContent = '';
+  e.target.removeAttribute('aria-invalid');
+});
+ti.formular.addEventListener('submit', speichereTagesinfo);
+ti.abbrechen.addEventListener('click', () => ti.dialog.close());
+ti.leeren.addEventListener('click', leereTagesinfo);
 
 // ===== Zutaten-Liste (im Rezept-Formular und im Topf-Rechner) =====
 
@@ -1696,10 +1813,9 @@ function zeigeBackupMeldung({ fehler = '', info = '' }) {
   zeigeMeldung(bk.meldung, info);
 }
 
-function exportiereBackup() {
-  const backup = erstelleBackup(daten, AKTUELLE_VERSION, new Date());
-  const name = backupDateiname(heuteSchluessel());
-  const url = URL.createObjectURL(new Blob([backupText(backup)], { type: 'application/json' }));
+// Lädt einen Text als Datei herunter (für Backup und Export für Claude)
+function ladeDateiHerunter(text, name, typ) {
+  const url = URL.createObjectURL(new Blob([text], { type: typ }));
   const link = el('a');
   link.href = url;
   link.download = name;
@@ -1707,6 +1823,12 @@ function exportiereBackup() {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+function exportiereBackup() {
+  const backup = erstelleBackup(daten, AKTUELLE_VERSION, new Date());
+  const name = backupDateiname(heuteSchluessel());
+  ladeDateiHerunter(backupText(backup), name, 'application/json');
   zeigeBackupMeldung({ info: `Die Datei „${name}“ wird heruntergeladen.` });
 }
 
@@ -1794,6 +1916,141 @@ async function backupGewaehlt() {
 bk.exportieren.addEventListener('click', exportiereBackup);
 bk.importieren.addEventListener('click', backupWaehlen);
 bk.datei.addEventListener('change', backupGewaehlt);
+
+// ===== Einstellungen: Export für Claude (Format „tracker-export v1“) =====
+
+const ex = {
+  oeffnen: document.getElementById('ex-oeffnen'),
+  dialog: document.getElementById('ex-dialog'),
+  formular: document.getElementById('ex-formular'),
+  titel: document.getElementById('ex-titel'),
+  eigen: document.getElementById('ex-eigen'),
+  info: document.getElementById('ex-info'),
+  fehler: document.getElementById('ex-fehler'),
+  teilen: document.getElementById('ex-teilen'),
+  kopieren: document.getElementById('ex-kopieren'),
+  herunterladen: document.getElementById('ex-herunterladen'),
+  meldung: document.getElementById('ex-meldung'),
+  text: document.getElementById('ex-text'),
+  schliessen: document.getElementById('ex-schliessen'),
+};
+
+// Zuletzt gewählte Einstellungen im Dialog (gelten, bis die App geschlossen wird)
+let exAuswahl = '7';
+let exEinzelne = true;
+
+// Kann der Browser Dateien ans Teilen-Menü des Handys geben?
+function kannDateienTeilen() {
+  try {
+    if (typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') return false;
+    return navigator.canShare({ files: [new File(['x'], 'probe.md', { type: 'text/plain' })] });
+  } catch {
+    return false;
+  }
+}
+
+// Aktueller Zeitraum aus dem Dialog: { ok, von, bis } oder { ok: false, fehler }
+function exportZeitraumAusDialog() {
+  const f = ex.formular.elements;
+  return exportZeitraum(f.zeitraum.value, heuteSchluessel(), f.von.value, f.bis.value);
+}
+
+function exportMeldung(text) {
+  zeigeMeldung(ex.meldung, text);
+  ex.text.hidden = true;
+}
+
+function aktualisiereExport() {
+  const f = ex.formular.elements;
+  ex.eigen.hidden = f.zeitraum.value !== 'eigen';
+  const z = exportZeitraumAusDialog();
+  ex.fehler.textContent = z.ok ? '' : z.fehler;
+  if (z.ok) {
+    const u = exportUebersicht(daten.days, z.von, z.bis);
+    ex.info.textContent = `${datumLang(z.von)} – ${datumLang(z.bis)} · ${anzahlText(u.tage, 'Tag', 'Tage')}, davon ${formatZahl(u.getrackt)} mit Einträgen`;
+  } else {
+    ex.info.textContent = '';
+  }
+  for (const knopf of [ex.teilen, ex.kopieren, ex.herunterladen]) knopf.disabled = !z.ok;
+  exportMeldung('');
+}
+
+function oeffneExport() {
+  const f = ex.formular.elements;
+  const heute = heuteSchluessel();
+  f.zeitraum.value = exAuswahl;
+  f.einzelne.checked = exEinzelne;
+  if (!f.von.value) f.von.value = verschiebeTag(heute, -6);
+  if (!f.bis.value) f.bis.value = heute;
+  f.von.max = heute;
+  f.bis.max = heute;
+  // Ohne Teilen-Menü wird "Herunterladen" zum Hauptknopf
+  const teilen = kannDateienTeilen();
+  ex.teilen.hidden = !teilen;
+  ex.herunterladen.classList.toggle('knopf-haupt', !teilen);
+  aktualisiereExport();
+  ex.dialog.showModal();
+  ex.titel.focus();
+}
+
+// Der fertige Export: { name, text } oder null, wenn der Zeitraum nicht stimmt
+function exportDatei() {
+  const z = exportZeitraumAusDialog();
+  if (!z.ok) return null;
+  return {
+    name: exportDateiname(z.von, z.bis),
+    text: erstelleExport(daten, z.von, z.bis, ex.formular.elements.einzelne.checked),
+  };
+}
+
+async function exportTeilen() {
+  const d = exportDatei();
+  if (!d) return;
+  const datei = new File([d.text], d.name, { type: 'text/plain' });
+  try {
+    await navigator.share({ files: [datei], title: d.name });
+    exportMeldung('');
+  } catch (err) {
+    if (err?.name === 'AbortError') return; // Teilen-Menü wurde einfach geschlossen
+    exportMeldung('Teilen hat nicht geklappt. Nimm stattdessen „Herunterladen“ oder „Kopieren“.');
+  }
+}
+
+async function exportKopieren() {
+  const d = exportDatei();
+  if (!d) return;
+  try {
+    await navigator.clipboard.writeText(d.text);
+    exportMeldung('Kopiert. Du kannst den Text jetzt in einen Claude-Chat einfügen.');
+  } catch {
+    // Notlösung: Text anzeigen und markieren, damit man ihn selbst kopieren kann
+    zeigeMeldung(ex.meldung, 'Automatisches Kopieren hat nicht geklappt. Der Text steht unten und ist markiert – halte darauf gedrückt und wähle „Kopieren“.');
+    ex.text.value = d.text;
+    ex.text.hidden = false;
+    ex.text.focus();
+    ex.text.select();
+  }
+}
+
+function exportHerunterladen() {
+  const d = exportDatei();
+  if (!d) return;
+  ladeDateiHerunter(d.text, d.name, 'text/markdown;charset=utf-8');
+  exportMeldung(`Die Datei „${d.name}“ wird heruntergeladen.`);
+}
+
+ex.oeffnen.addEventListener('click', oeffneExport);
+ex.formular.addEventListener('change', () => {
+  const f = ex.formular.elements;
+  exAuswahl = f.zeitraum.value;
+  exEinzelne = f.einzelne.checked;
+  aktualisiereExport();
+});
+ex.formular.addEventListener('submit', (e) => e.preventDefault());
+ex.teilen.addEventListener('click', exportTeilen);
+ex.kopieren.addEventListener('click', exportKopieren);
+ex.herunterladen.addEventListener('click', exportHerunterladen);
+ex.schliessen.addEventListener('click', () => ex.dialog.close());
 
 // ===== Tabs =====
 

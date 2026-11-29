@@ -46,6 +46,13 @@
           <button class="ziele-link" type="button" id="ziele-festlegen" hidden>Ziele festlegen</button>
         </div>
 
+        <!-- Tagesinfo: Training, Gewicht, Notiz – alles freiwillig, antippen zum Bearbeiten -->
+        <button class="tagesinfo" type="button" id="tagesinfo">
+          <span class="tagesinfo-name">Tagesinfo</span>
+          <span class="tagesinfo-text" id="tagesinfo-text">Ruhetag</span>
+          <span class="tagesinfo-tipp" id="tagesinfo-tipp">antippen zum Ergänzen</span>
+        </button>
+
         <button class="knopf knopf-haupt knopf-gross" type="button" id="eintragen-oeffnen">+ Eintragen</button>
 
         <!-- Wird von app.js gefüllt -->
@@ -99,6 +106,11 @@
         <input type="file" id="bk-datei" accept=".json,application/json" hidden>
         <p class="dialog-meldung abstand-oben" id="bk-fehler" role="alert" hidden></p>
         <p class="abschnitt-text abstand-oben" id="bk-meldung" role="status" hidden></p>
+
+        <!-- Export für Claude: Datei im Format „tracker-export v1“ (PLAN.md 9.1) -->
+        <h2 class="abschnitt-titel abstand-gross">Für Claude exportieren</h2>
+        <p class="abschnitt-text">Erstellt eine Datei mit deinen Tagen, die du in einen Claude-Chat hochladen kannst – z. B. für eine Auswertung.</p>
+        <button class="knopf knopf-haupt" type="button" id="ex-oeffnen">Für Claude exportieren</button>
 
         <p class="datenstand abstand-gross" id="datenstand"></p>
       </section>
@@ -400,6 +412,79 @@
         <button class="knopf knopf-haupt" type="submit">Speichern</button>
       </div>
       <button class="knopf knopf-gefahr abstand-oben" type="button" id="zl-entfernen">Alle Ziele entfernen</button>
+    </form>
+  </dialog>
+
+  <!-- Tagesinfo: Training, Gewicht, Notiz für den angezeigten Tag -->
+  <dialog class="dialog" id="ti-dialog" aria-labelledby="ti-titel">
+    <form class="dialog-innen" id="ti-formular" novalidate>
+      <h2 class="dialog-titel" id="ti-titel" tabindex="-1">Tagesinfo</h2>
+      <p class="menge-pro100" id="ti-datum"></p>
+      <div class="wahl" role="radiogroup" aria-label="Training oder Ruhetag">
+        <label><input type="radio" name="training" value="nein"><span>Ruhetag</span></label>
+        <label><input type="radio" name="training" value="ja"><span>Training</span></label>
+      </div>
+      <label class="feld" id="ti-beschreibung-feld">
+        <span class="feld-name">Was? (freiwillig, z. B. Beine)</span>
+        <input class="eingabe" name="beschreibung" type="text" autocomplete="off" maxlength="60">
+        <span class="feldfehler" data-fehler-fuer="beschreibung"></span>
+      </label>
+      <label class="feld">
+        <span class="feld-name">Gewicht morgens in kg (freiwillig)</span>
+        <input class="eingabe" name="gewicht" type="text" inputmode="decimal" autocomplete="off">
+        <span class="feldfehler" data-fehler-fuer="gewicht"></span>
+      </label>
+      <label class="feld">
+        <span class="feld-name">Notiz (freiwillig, z. B. krank, auswärts gegessen)</span>
+        <input class="eingabe" name="notiz" type="text" autocomplete="off" maxlength="200" enterkeyhint="done">
+        <span class="feldfehler" data-fehler-fuer="notiz"></span>
+      </label>
+      <p class="dialog-meldung" id="ti-meldung" hidden></p>
+      <div class="knopfreihe">
+        <button class="knopf knopf-zweit" type="button" id="ti-abbrechen">Abbrechen</button>
+        <button class="knopf knopf-haupt" type="submit">Speichern</button>
+      </div>
+      <button class="knopf knopf-gefahr abstand-oben" type="button" id="ti-leeren">Tagesinfo leeren</button>
+    </form>
+  </dialog>
+
+  <!-- Export für Claude: Zeitraum wählen, dann teilen, kopieren oder herunterladen -->
+  <dialog class="dialog" id="ex-dialog" aria-labelledby="ex-titel">
+    <form class="dialog-innen" id="ex-formular" novalidate>
+      <h2 class="dialog-titel" id="ex-titel" tabindex="-1">Für Claude exportieren</h2>
+      <p class="feld-gruppe oben-null">Zeitraum</p>
+      <!-- Zeitraum-Knöpfe: Zahl = so viele Tage bis einschließlich heute -->
+      <div class="wahl" role="radiogroup" aria-label="Zeitraum">
+        <label><input type="radio" name="zeitraum" value="7"><span>7 Tage</span></label>
+        <label><input type="radio" name="zeitraum" value="14"><span>14 Tage</span></label>
+        <label><input type="radio" name="zeitraum" value="30"><span>30 Tage</span></label>
+        <label><input type="radio" name="zeitraum" value="eigen"><span>Eigener</span></label>
+      </div>
+      <div class="felder-raster" id="ex-eigen" hidden>
+        <label class="feld">
+          <span class="feld-name">Von</span>
+          <input class="eingabe" name="von" type="date">
+        </label>
+        <label class="feld">
+          <span class="feld-name">Bis</span>
+          <input class="eingabe" name="bis" type="date">
+        </label>
+      </div>
+      <p class="ex-info" id="ex-info" aria-live="polite"></p>
+      <p class="feldfehler" id="ex-fehler" role="alert"></p>
+      <label class="schalter">
+        <input name="einzelne" type="checkbox" checked>
+        <span>Einzelne Einträge mitschicken<br><small>Aus = nur Tagessummen und Durchschnitte</small></span>
+      </label>
+      <div class="knopf-stapel">
+        <button class="knopf knopf-haupt" type="button" id="ex-teilen" hidden>Teilen</button>
+        <button class="knopf" type="button" id="ex-kopieren">Kopieren</button>
+        <button class="knopf" type="button" id="ex-herunterladen">Herunterladen</button>
+      </div>
+      <p class="abschnitt-text abstand-oben" id="ex-meldung" role="status" hidden></p>
+      <!-- Nur wenn automatisches Kopieren nicht klappt: Text zum Selbst-Kopieren -->
+      <textarea class="eingabe ex-text" id="ex-text" readonly hidden aria-label="Export-Text zum Kopieren"></textarea>
+      <button class="knopf knopf-zweit abstand-oben" type="button" id="ex-schliessen">Schließen</button>
     </form>
   </dialog>
 

@@ -241,7 +241,7 @@ Jeder Schritt endet mit einem **Test, den ich selbst machen kann**. Erst wenn de
 
 **Fertig, wenn:** Ich exportieren, die Browserdaten löschen, wieder importieren kann und alles ist wieder da.
 
-### - [ ] Schritt 9: Tagesinfos und Export für Claude
+### - [x] Schritt 9: Tagesinfos und Export für Claude
 - Tagesinfo auf der Heute-Seite: Training (Ruhetag/Training + Beschreibung), Gewicht, Notiz
 - Export genau im Format aus Abschnitt 9.1 (Funktion in `logic.js` + Tests mit Beispieldaten)
 - Export-Dialog: Zeitraum (7 / 14 / 30 Tage / eigener), Schalter „Einzelne Einträge mitschicken“

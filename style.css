@@ -902,3 +902,110 @@ p.feld-tipp { margin: 8px 4px 0; }
 }
 
 .abstand-gross { margin-top: 32px; }
+
+/* ===== Tagesinfo (Heute-Seite) ===== */
+.tagesinfo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  width: 100%;
+  min-height: 48px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  color: var(--text);
+  background: var(--flaeche);
+  border: 1px solid var(--linie);
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.tagesinfo:focus-visible {
+  outline: 2px solid var(--akzent);
+  outline-offset: 2px;
+}
+
+.tagesinfo-name {
+  font-weight: 600;
+  color: var(--text-leise);
+}
+
+.tagesinfo-text { overflow-wrap: anywhere; }
+
+.tagesinfo-tipp { color: var(--akzent); }
+
+/* ===== Auswahl nebeneinander (Ruhetag/Training, Zeitraum) ===== */
+.wahl {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.wahl label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+  background: var(--hintergrund);
+  border: 1px solid var(--linie);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+/* Der eigentliche Auswahlpunkt ist unsichtbar – der ganze Knopf zeigt die Auswahl */
+.wahl input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.wahl label:has(input:checked) {
+  color: var(--akzent-text);
+  background: var(--akzent);
+  border-color: var(--akzent);
+}
+
+.wahl label:has(input:focus-visible) {
+  outline: 2px solid var(--akzent);
+  outline-offset: 2px;
+}
+
+.feld-gruppe.oben-null { margin-top: 0; }
+
+/* ===== Export für Claude ===== */
+.ex-info {
+  margin: 0 4px 4px;
+  font-size: 15px;
+  color: var(--text-leise);
+}
+
+.ex-info:empty { display: none; }
+
+#ex-dialog .schalter { margin: 10px 0 4px; }
+
+#ex-dialog .knopf-stapel { margin-top: 8px; }
+
+/* Text zum Selbst-Kopieren, falls automatisches Kopieren nicht klappt */
+.ex-text {
+  display: block;
+  min-height: 180px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 14px;
+  line-height: 1.4;
+  resize: vertical;
+}
