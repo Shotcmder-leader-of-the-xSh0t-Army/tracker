@@ -53,8 +53,14 @@
         <p class="platzhalter" id="heute-leer">Noch nichts eingetragen.</p>
       </section>
       <section class="seite" data-seite="kochen" hidden>
-        <!-- Offene Töpfe und der Topf-Rechner kommen in Schritt 6 -->
-        <button class="knopf knopf-haupt" type="button" id="rz-neu">+ Neues Rezept</button>
+        <!-- Offene Töpfe (gekochte Gerichte, von denen noch etwas übrig ist). Wird von app.js gefüllt. -->
+        <p class="liste-titel oben-null" id="ot-titel" hidden>Offene Töpfe · Werte pro 100 g</p>
+        <ul class="liste" id="ot-liste"></ul>
+
+        <div class="knopf-stapel">
+          <button class="knopf knopf-zweit" type="button" id="tr-ohne-rezept">Neues Gericht ohne Rezept</button>
+          <button class="knopf knopf-haupt" type="button" id="rz-neu">+ Neues Rezept</button>
+        </div>
         <p class="lm-anzahl" id="rz-anzahl"></p>
         <!-- Wird von app.js gefüllt -->
         <ul class="liste" id="rz-liste"></ul>
@@ -71,8 +77,16 @@
         <p class="platzhalter" id="lm-leer" hidden>Nichts gefunden.</p>
       </section>
       <section class="seite" data-seite="einstellungen" hidden>
-        <p class="platzhalter">Hier erscheinen Ziele, Töpfe und Backup.<br>Kommt ab Schritt 6.</p>
-        <p class="datenstand" id="datenstand"></p>
+        <!-- Töpfe mit Leergewicht – der Topf-Rechner zieht es beim Wiegen ab -->
+        <h2 class="abschnitt-titel">Töpfe</h2>
+        <p class="abschnitt-text">Mit Leergewicht. Dann wiegst du nach dem Kochen einfach den ganzen Topf.</p>
+        <!-- Wird von app.js gefüllt -->
+        <ul class="liste" id="tp-liste"></ul>
+        <p class="platzhalter klein" id="tp-leer" hidden>Noch keine Töpfe.</p>
+        <button class="knopf knopf-haupt abstand-oben" type="button" id="tp-neu">+ Neuer Topf</button>
+
+        <!-- Ziele und Backup kommen in Schritt 7 und 8 -->
+        <p class="datenstand abstand-gross" id="datenstand"></p>
       </section>
     </main>
 
@@ -258,6 +272,84 @@
         <button class="knopf knopf-haupt" type="submit">Speichern</button>
       </div>
       <button class="knopf knopf-gefahr abstand-oben" type="button" id="rz-loeschen">Rezept löschen</button>
+    </form>
+  </dialog>
+
+  <!-- Topf-Rechner: Zutaten roh, fertiges Essen wiegen, Werte pro 100 g -->
+  <dialog class="dialog" id="tr-dialog" aria-labelledby="tr-titel">
+    <form class="dialog-innen" id="tr-formular" novalidate>
+      <h2 class="dialog-titel" id="tr-titel" tabindex="-1">Kochen</h2>
+
+      <label class="feld">
+        <span class="feld-name">Name des Gerichts</span>
+        <input class="eingabe" name="name" type="text" autocomplete="off" maxlength="100">
+        <span class="feldfehler" data-fehler-fuer="name"></span>
+      </label>
+
+      <p class="feld-gruppe">Zutaten (roh, in Gramm)</p>
+      <!-- Wird von app.js gefüllt -->
+      <ul class="liste rz-zutaten" id="tr-zutaten"></ul>
+      <p class="feldfehler" data-fehler-fuer="zutatenLeer"></p>
+
+      <input class="eingabe suche abstand-oben" type="search" id="tr-suche" placeholder="Zutat hinzufügen …"
+             autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"
+             aria-label="Zutat suchen und hinzufügen">
+      <ul class="liste rz-treffer" id="tr-treffer"></ul>
+      <p class="platzhalter klein" id="tr-treffer-leer" hidden>Nichts gefunden.</p>
+
+      <p class="liste-titel">Summe aller Zutaten</p>
+      <div class="vorschau" id="tr-summe"></div>
+
+      <p class="feld-gruppe">Fertiges Essen wiegen</p>
+      <!-- Auswahl: gespeicherte Töpfe oder Nettogewicht direkt. Wird von app.js gefüllt. -->
+      <div class="auswahl" id="tr-toepfe" role="radiogroup" aria-label="Womit wiegst du?"></div>
+      <p class="feld-tipp" id="tr-keine-toepfe" hidden>Töpfe mit Leergewicht legst du in den Einstellungen an.</p>
+      <label class="feld abstand-oben">
+        <span class="feld-name" id="tr-gewicht-name">Gewicht in Gramm</span>
+        <input class="eingabe eingabe-gross" name="gewicht" type="text" inputmode="decimal"
+               autocomplete="off" enterkeyhint="done">
+        <span class="feld-tipp" id="tr-netto"></span>
+        <span class="feldfehler" data-fehler-fuer="gewicht"></span>
+      </label>
+
+      <p class="liste-titel">Pro 100 g fertiges Essen</p>
+      <div class="vorschau" id="tr-pro100"></div>
+
+      <label class="schalter" id="tr-standard">
+        <input name="standard" type="checkbox">
+        <span>Mengen als neuen Standard fürs Rezept übernehmen</span>
+      </label>
+
+      <p class="dialog-meldung" id="tr-meldung" hidden></p>
+
+      <div class="knopfreihe">
+        <button class="knopf knopf-zweit" type="button" id="tr-abbrechen">Abbrechen</button>
+        <button class="knopf knopf-haupt" type="submit">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Formular: Topf (Leergewicht) anlegen / bearbeiten -->
+  <dialog class="dialog" id="tp-dialog" aria-labelledby="tp-titel">
+    <form class="dialog-innen" id="tp-formular" novalidate>
+      <h2 class="dialog-titel" id="tp-titel" tabindex="-1">Neuer Topf</h2>
+      <label class="feld">
+        <span class="feld-name">Name, z. B. Großer Topf</span>
+        <input class="eingabe" name="name" type="text" autocomplete="off" maxlength="60">
+        <span class="feldfehler" data-fehler-fuer="name"></span>
+      </label>
+      <label class="feld">
+        <span class="feld-name">Leergewicht in Gramm</span>
+        <input class="eingabe" name="tare" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done">
+        <span class="feld-tipp">Leeren Topf auf die Waage stellen – mit Deckel, wenn du später mit Deckel wiegst.</span>
+        <span class="feldfehler" data-fehler-fuer="tare"></span>
+      </label>
+      <p class="dialog-meldung" id="tp-meldung" hidden></p>
+      <div class="knopfreihe">
+        <button class="knopf knopf-zweit" type="button" id="tp-abbrechen">Abbrechen</button>
+        <button class="knopf knopf-haupt" type="submit">Speichern</button>
+      </div>
+      <button class="knopf knopf-gefahr abstand-oben" type="button" id="tp-loeschen">Topf löschen</button>
     </form>
   </dialog>
 

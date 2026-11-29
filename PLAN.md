@@ -220,7 +220,7 @@ Jeder Schritt endet mit einem **Test, den ich selbst machen kann**. Erst wenn de
 
 **Fertig, wenn:** Ich „Overnight Oats, 1 Portion“ mit einem Tap eintragen kann.
 
-### - [ ] Schritt 6: Topf-Rechner
+### - [x] Schritt 6: Topf-Rechner
 - Kompletter Ablauf aus Abschnitt 5 „Topf-Rechner“
 - Töpfe mit Leergewicht in den Einstellungen anlegen
 - Offene Töpfe im Eintragen-Dialog ganz oben

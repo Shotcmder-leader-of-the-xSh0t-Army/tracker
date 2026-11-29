@@ -702,3 +702,109 @@ p.feldfehler { margin: -4px 0 12px; }
 #rz-dialog .vorschau { margin-bottom: 8px; }
 #rz-dialog .liste-titel { margin-top: 14px; }
 #rz-dialog .knopfreihe { margin-top: 16px; }
+
+/* ===== Kochen-Tab: Offene Töpfe und Topf-Rechner ===== */
+.liste-titel.oben-null { margin-top: 0; }
+
+/* Knöpfe untereinander mit Abstand */
+.knopf-stapel {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+/* Ohne offene Töpfe stehen die Knöpfe ganz oben */
+#ot-liste:empty + .knopf-stapel { margin-top: 0; }
+
+/* Zeile mit Inhalt links und kleinem Knopf rechts ("Kochen", "Topf leer") */
+.zeile-mit-knopf {
+  display: flex;
+  align-items: center;
+}
+
+.zeile-mit-knopf > .lm-zeile,
+.zeile-mit-knopf > .zeile-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.zeile-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 4px 10px 14px;
+}
+
+.knopf-klein {
+  flex: none;
+  width: auto;
+  min-height: 44px;
+  margin-right: 10px;
+  padding: 0 12px;
+  font-weight: 500;
+}
+
+/* Auswahl "Womit wiegst du?" – je Topf eine Zeile mit Auswahlpunkt */
+.auswahl {
+  background: var(--flaeche);
+  border: 1px solid var(--linie);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.auswahl-zeile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+
+.auswahl-zeile + .auswahl-zeile { border-top: 1px solid var(--linie); }
+
+.auswahl-zeile input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--akzent);
+}
+
+.auswahl-zeile:has(input:focus-visible) {
+  outline: 2px solid var(--akzent);
+  outline-offset: -2px;
+}
+
+/* Kleiner erklärender Text unter einem Feld */
+.feld-tipp {
+  display: block;
+  margin-top: 6px;
+  font-size: 14px;
+  color: var(--text-leise);
+}
+
+.feld-tipp:empty { display: none; }
+
+p.feld-tipp { margin: 8px 4px 0; }
+
+#tr-dialog .vorschau { margin-bottom: 8px; }
+#tr-dialog .liste-titel { margin-top: 14px; }
+#tr-dialog .schalter { margin: 14px 0 6px; }
+#tr-dialog .knopfreihe { margin-top: 16px; }
+
+/* ===== Einstellungen ===== */
+.abschnitt-titel {
+  margin: 0 4px 2px;
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.abschnitt-text {
+  margin: 0 4px 12px;
+  font-size: 15px;
+  color: var(--text-leise);
+}
+
+.abstand-gross { margin-top: 32px; }

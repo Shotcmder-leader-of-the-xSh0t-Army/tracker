@@ -372,7 +372,7 @@ export function zuletztMitDaten(recent, foods, recipes = []) {
       const recipe = rezeptNachId.get(r.id);
       if (recipe) liste.push({ recipe, portions: r.portions > 0 ? r.portions : null });
     }
-    // Töpfe kommen in Schritt 6
+    // Töpfe stehen im Eintragen-Dialog eigens oben unter „Offene Töpfe“, deshalb nicht hier
   }
   return liste;
 }
@@ -548,4 +548,172 @@ export function datumAnzeige(schluessel, heuteSchluessel) {
 /** Uhrzeit "07:05" nach der Uhr auf dem Gerät. */
 export function uhrzeit(datum) {
   return `${zweistellig(datum.getHours())}:${zweistellig(datum.getMinutes())}`;
+}
+
+// ===== Topf-Rechner =====
+//
+// Ablauf (PLAN.md Abschnitt 4):
+// 1. Summe aller Zutaten (roh) → totals
+// 2. Nettogewicht = Gewicht mit Topf − Leergewicht Topf (oder direkt Nettogewicht)
+// 3. per100 = totals / Nettogewicht × 100
+// 4. Teller = per100 × Tellergramm / 100
+
+// Höchstes Gewicht beim Wiegen (Topf mit Essen bzw. Leergewicht). Schützt vor Tippfehlern.
+export const GEWICHT_MAX = 20000;
+
+/**
+ * Prüft das Gewicht des fertigen Essens.
+ * tare = Leergewicht des gewählten Topfs in g, null = Nettogewicht wird direkt eingegeben.
+ * Ergebnis: { ok: true, netto } oder { ok: false, fehler: "Text" }
+ */
+export function pruefeFertigGewicht(text, tare = null) {
+  const t = String(text ?? '').trim();
+  if (t === '') return { ok: false, fehler: 'Bitte das Gewicht in Gramm eingeben.' };
+  const zahl = leseZahl(t);
+  if (zahl === null) return { ok: false, fehler: 'Das ist keine Zahl.' };
+  if (zahl <= 0) return { ok: false, fehler: 'Bitte mehr als 0 g eingeben.' };
+  if (zahl > GEWICHT_MAX) return { ok: false, fehler: `Bitte höchstens ${formatZahl(GEWICHT_MAX)} g eingeben.` };
+  if (tare == null) return { ok: true, netto: zahl };
+  const netto = zahl - tare;
+  if (netto <= 0) {
+    return {
+      ok: false,
+      fehler: `Das ist nicht mehr als das Leergewicht des Topfs (${grammText(tare)}). ` +
+        'Bitte das Gewicht mit Topf eingeben – oder oben „Nettogewicht direkt“ wählen.',
+    };
+  }
+  return { ok: true, netto };
+}
+
+/** Werte pro 100 g fertiges Essen: totals / Nettogewicht × 100. Ungerundet. */
+export function pro100Aus(totals, netto) {
+  const werte = {};
+  for (const n of NAEHRWERTE) werte[n] = (Number(totals?.[n]) || 0) / netto * 100;
+  return werte;
+}
+
+/**
+ * Prüft alle Eingaben aus dem Topf-Rechner und rechnet die Werte aus.
+ *
+ * eingabe: { name, zutaten: [{ foodId, grams }], gewicht, tare }
+ *   name/grams/gewicht als Texte aus den Feldern, tare = Leergewicht oder null (Nettogewicht direkt)
+ * foods: alle Lebensmittel
+ *
+ * Ergebnis: { ok, fehler, werte? }
+ *   fehler: { name?, zutatenLeer?, zutaten?: { index: "Text" }, gewicht? }
+ *   werte (nur wenn ok): { name, ingredients: [{ foodId, grams }], totals, cookedWeight, per100 }
+ */
+export function pruefeKochen(eingabe, foods) {
+  const fehler = {};
+  const name = String(eingabe.name ?? '').trim().replace(/\s+/g, ' ');
+  if (name === '') fehler.name = 'Bitte einen Namen eingeben.';
+
+  const vorhandeneIds = new Set((foods ?? []).map((f) => f.id));
+  const zutaten = Array.isArray(eingabe.zutaten) ? eingabe.zutaten : [];
+  if (zutaten.length === 0) fehler.zutatenLeer = 'Bitte mindestens eine Zutat hinzufügen.';
+  const zutatenFehler = {};
+  const ingredients = zutaten.map((z, i) => {
+    const g = pruefeGramm(z.grams);
+    if (!vorhandeneIds.has(z.foodId)) zutatenFehler[i] = 'Dieses Lebensmittel gibt es nicht mehr – bitte entfernen.';
+    else if (!g.ok) zutatenFehler[i] = g.fehler;
+    return { foodId: z.foodId, grams: g.ok ? g.gramm : null };
+  });
+  if (Object.keys(zutatenFehler).length > 0) fehler.zutaten = zutatenFehler;
+
+  const gewicht = pruefeFertigGewicht(eingabe.gewicht, eingabe.tare ?? null);
+  if (!gewicht.ok) fehler.gewicht = gewicht.fehler;
+
+  if (Object.keys(fehler).length > 0) return { ok: false, fehler };
+
+  const { summe: totals } = rezeptWerte({ portions: 1, ingredients }, foods);
+  const per100 = pro100Aus(totals, gewicht.netto);
+  if (per100.kcal > GRENZEN.kcalMax) {
+    // Mehr kcal als reines Öl: fast sicher ein Tippfehler beim Gewicht (z. B. 215 statt 2150)
+    return {
+      ok: false,
+      fehler: { gewicht: `Dann hätte das Essen über ${formatZahl(GRENZEN.kcalMax)} kcal pro 100 g – mehr als reines Öl. Bitte das Gewicht prüfen.` },
+    };
+  }
+  return { ok: true, fehler, werte: { name, ingredients, totals, cookedWeight: gewicht.netto, per100 } };
+}
+
+/**
+ * Neuer offener Topf (gekochtes Gericht) aus den Werten von pruefeKochen.
+ * datum = Tag des Kochens ("2026-11-25"), vorhandeneIds = ids aller gespeicherten Töpfe.
+ */
+export function neuerTopf(werte, datum, vorhandeneIds = []) {
+  return {
+    id: neueId(`${werte.name} ${datum}`, vorhandeneIds, 'gekocht'),
+    name: werte.name,
+    date: datum,
+    totals: { ...werte.totals },
+    cookedWeight: werte.cookedWeight,
+    per100: { ...werte.per100 },
+    open: true,
+  };
+}
+
+/** Offene Töpfe, zuletzt gekochte zuerst. Die Originalliste bleibt unverändert. */
+export function offeneToepfe(batches) {
+  return (Array.isArray(batches) ? batches : [])
+    .map((b, i) => ({ b, i }))
+    .filter(({ b }) => b?.open)
+    .sort((x, y) => String(y.b.date).localeCompare(String(x.b.date)) || y.i - x.i)
+    .map(({ b }) => b);
+}
+
+/**
+ * Neue Topf-Liste, in der der Topf als leer markiert ist (open: false).
+ * Er bleibt gespeichert, damit alte Tageseinträge nachvollziehbar bleiben.
+ */
+export function toepfeMitLeerem(batches, batchId) {
+  return (batches ?? []).map((b) => (b.id === batchId ? { ...b, open: false } : b));
+}
+
+/** Tageseintrag für einen Teller aus einem Topf. Speichert eine KOPIE der Werte. */
+export function neuerTopfEintrag(batch, gramm, zeit, id) {
+  return {
+    id,
+    time: zeit,
+    name: batch.name,
+    grams: gramm,
+    ...naehrwerteFuer(batch.per100, gramm),
+    source: { type: 'batch', id: batch.id },
+  };
+}
+
+/** "heute gekocht", "gestern gekocht", "gekocht am 27.11." (anderes Jahr: "gekocht am 27.11.2025") */
+export function gekochtText(datum, heuteSchluessel) {
+  if (datum === heuteSchluessel) return 'heute gekocht';
+  if (datum === verschiebeTag(heuteSchluessel, -1)) return 'gestern gekocht';
+  const [j, m, t] = String(datum).split('-');
+  const jahr = j === String(heuteSchluessel).slice(0, 4) ? '' : j;
+  return `gekocht am ${t}.${m}.${jahr}`;
+}
+
+// ===== Töpfe (Leergewicht) =====
+
+/**
+ * Prüft die Eingaben aus dem Formular "Topf" (Einstellungen).
+ * eingabe: { name, tare } als Texte, vorhandene: alle Töpfe, eigeneId: beim Bearbeiten
+ * Ergebnis: { ok, fehler: { name?, tare? }, werte?: { name, tare } }
+ */
+export function pruefeTopf(eingabe, vorhandene = [], eigeneId = null) {
+  const fehler = {};
+  const name = String(eingabe.name ?? '').trim().replace(/\s+/g, ' ');
+  if (name === '') {
+    fehler.name = 'Bitte einen Namen eingeben.';
+  } else if (vorhandene.some((p) => p.id !== eigeneId && vergleichsName(p.name) === vergleichsName(name))) {
+    fehler.name = 'Es gibt schon einen Topf mit diesem Namen.';
+  }
+
+  const text = String(eingabe.tare ?? '').trim();
+  const tare = leseZahl(text);
+  if (text === '') fehler.tare = 'Bitte das Leergewicht in Gramm eingeben.';
+  else if (tare === null) fehler.tare = 'Das ist keine Zahl.';
+  else if (tare <= 0) fehler.tare = 'Bitte mehr als 0 g eingeben.';
+  else if (tare >= GEWICHT_MAX) fehler.tare = `Bitte weniger als ${formatZahl(GEWICHT_MAX)} g eingeben.`;
+
+  const ok = Object.keys(fehler).length === 0;
+  return ok ? { ok, fehler, werte: { name, tare } } : { ok, fehler };
 }
