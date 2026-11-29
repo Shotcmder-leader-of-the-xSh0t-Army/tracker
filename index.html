@@ -90,7 +90,16 @@
         <p class="platzhalter klein" id="tp-leer" hidden>Noch keine Töpfe.</p>
         <button class="knopf knopf-haupt abstand-oben" type="button" id="tp-neu">+ Neuer Topf</button>
 
-        <!-- Backup kommt in Schritt 8 -->
+        <!-- Backup: alle Daten als Datei sichern und wieder einspielen -->
+        <h2 class="abschnitt-titel abstand-gross">Backup</h2>
+        <p class="abschnitt-text">Sichert alle Daten in einer Datei. Lade ab und zu eins herunter – damit nichts verloren geht, wenn der Browser-Speicher gelöscht wird.</p>
+        <button class="knopf knopf-haupt" type="button" id="bk-exportieren">Backup exportieren</button>
+        <button class="knopf abstand-oben" type="button" id="bk-importieren">Backup importieren</button>
+        <!-- Unsichtbares Feld zur Dateiauswahl, wird über den Knopf geöffnet -->
+        <input type="file" id="bk-datei" accept=".json,application/json" hidden>
+        <p class="dialog-meldung abstand-oben" id="bk-fehler" role="alert" hidden></p>
+        <p class="abschnitt-text abstand-oben" id="bk-meldung" role="status" hidden></p>
+
         <p class="datenstand abstand-gross" id="datenstand"></p>
       </section>
     </main>

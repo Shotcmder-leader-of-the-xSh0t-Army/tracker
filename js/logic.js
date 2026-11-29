@@ -802,3 +802,165 @@ export function zieleText(goals) {
     .map((feld) => `${zielZahl(goals[feld])} ${feld === 'kcal' ? 'kcal' : 'g'}${namen[feld]}`)
     .join(' · ');
 }
+
+// ===== Backup (Sicherung aller Daten als JSON-Datei) =====
+//
+// Aufbau der Datei – kein Vertrag mit Claude, nur für die App selbst:
+// { "format": "tracker-backup", "version": 1, "erstellt": "2026-11-29T13:05:00.000Z",
+//   "daten": { "foods": [...], "recipes": [...], "batches": [...], "pots": [...],
+//              "goals": {...} | null, "days": {...}, "recent": [...] } }
+// "version" ist die Version des Datenformats (tracker.version) beim Erstellen.
+
+export const BACKUP_FORMAT = 'tracker-backup';
+
+// Bereiche im Backup und welche Art Wert sie haben
+const BACKUP_BEREICHE = {
+  foods: 'liste', recipes: 'liste', batches: 'liste', pots: 'liste',
+  goals: 'ziele', days: 'tage', recent: 'liste',
+};
+
+// Bereiche, deren Elemente eine id haben müssen
+const MIT_ID = ['foods', 'recipes', 'batches', 'pots'];
+
+const BACKUP_NAMEN = {
+  foods: 'Lebensmittel', recipes: 'Rezepte', batches: 'Gekochte Töpfe', pots: 'Töpfe',
+  goals: 'Ziele', days: 'Tage', recent: 'Zuletzt gegessen',
+};
+
+function leererBereich(bereich) {
+  if (bereich === 'goals') return null;
+  if (bereich === 'days') return {};
+  return [];
+}
+
+function istObjekt(wert) {
+  return wert !== null && typeof wert === 'object' && !Array.isArray(wert);
+}
+
+/** Erstellt das Backup aus allen Daten. zeitpunkt: Date */
+export function erstelleBackup(daten, version, zeitpunkt) {
+  const inhalt = {};
+  for (const bereich of Object.keys(BACKUP_BEREICHE)) {
+    inhalt[bereich] = daten?.[bereich] ?? leererBereich(bereich);
+  }
+  return { format: BACKUP_FORMAT, version, erstellt: zeitpunkt.toISOString(), daten: inhalt };
+}
+
+/** Text für die Datei (eingerückt, damit man sie notfalls lesen kann). */
+export function backupText(backup) {
+  return `${JSON.stringify(backup, null, 2)}\n`;
+}
+
+/** Dateiname, z. B. "tracker-backup_2026-11-29.json" */
+export function backupDateiname(tagSchluessel) {
+  return `tracker-backup_${tagSchluessel}.json`;
+}
+
+// Prüft einen Bereich. Ergebnis: true = in Ordnung
+function bereichGueltig(bereich, wert) {
+  const art = BACKUP_BEREICHE[bereich];
+  if (art === 'ziele') return wert === null || istObjekt(wert);
+  if (art === 'tage') {
+    if (!istObjekt(wert)) return false;
+    return Object.entries(wert).every(([tag, day]) =>
+      /^\d{4}-\d{2}-\d{2}$/.test(tag) && istObjekt(day) &&
+      (day.entries === undefined || (Array.isArray(day.entries) && day.entries.every(istObjekt))));
+  }
+  if (!Array.isArray(wert) || !wert.every(istObjekt)) return false;
+  if (MIT_ID.includes(bereich)) return wert.every((e) => typeof e.id === 'string' && e.id !== '');
+  return true;
+}
+
+/**
+ * Prüft den Text einer gewählten Backup-Datei.
+ * Ergebnis: { ok: true, backup } oder { ok: false, fehler: "<verständlicher Satz>" }.
+ * Fehlende Bereiche werden mit leeren Werten aufgefüllt.
+ */
+export function pruefeBackup(text, aktuelleVersion) {
+  const roh = String(text ?? '');
+  const keinBackup = 'Das ist keine Backup-Datei dieser App. Es wurde nichts verändert.';
+  if (roh.trim() === '') return { ok: false, fehler: 'Die Datei ist leer. Es wurde nichts verändert.' };
+
+  let wert;
+  try {
+    wert = JSON.parse(roh.replace(/^\uFEFF/, ''));
+  } catch {
+    if (roh.includes('tracker-produkte')) {
+      return { ok: false, fehler: 'Das ist eine Produktliste von Claude, kein Backup. Es wurde nichts verändert.' };
+    }
+    if (roh.includes('tracker-export')) {
+      return { ok: false, fehler: 'Das ist ein Export für Claude, kein Backup. Es wurde nichts verändert.' };
+    }
+    return { ok: false, fehler: keinBackup };
+  }
+
+  if (!istObjekt(wert) || wert.format !== BACKUP_FORMAT || !istObjekt(wert.daten)) {
+    return { ok: false, fehler: keinBackup };
+  }
+  if (!Number.isInteger(wert.version) || wert.version < 1) {
+    return { ok: false, fehler: 'Die Versionsnummer im Backup ist unlesbar. Es wurde nichts verändert.' };
+  }
+  if (wert.version > aktuelleVersion) {
+    return {
+      ok: false,
+      fehler: 'Dieses Backup stammt von einer neueren Version der App. Bitte lade die Seite neu und versuche es dann noch einmal. Es wurde nichts verändert.',
+    };
+  }
+
+  const daten = {};
+  for (const bereich of Object.keys(BACKUP_BEREICHE)) {
+    const inhalt = wert.daten[bereich];
+    if (inhalt === undefined) {
+      daten[bereich] = leererBereich(bereich);
+    } else if (bereichGueltig(bereich, inhalt)) {
+      daten[bereich] = inhalt;
+    } else {
+      return {
+        ok: false,
+        fehler: `Das Backup ist beschädigt (Bereich „${BACKUP_NAMEN[bereich]}“ ist unlesbar). Es wurde nichts verändert.`,
+      };
+    }
+  }
+
+  const erstellt = typeof wert.erstellt === 'string' && !Number.isNaN(Date.parse(wert.erstellt))
+    ? wert.erstellt : null;
+  return { ok: true, backup: { format: BACKUP_FORMAT, version: wert.version, erstellt, daten } };
+}
+
+/** Zahlen für die Vorschau: { lebensmittel, rezepte, toepfe, offeneToepfe, tage, eintraege, ziele } */
+export function backupUebersicht(daten) {
+  const tage = Object.values(daten?.days ?? {});
+  return {
+    lebensmittel: (daten?.foods ?? []).length,
+    rezepte: (daten?.recipes ?? []).length,
+    toepfe: (daten?.pots ?? []).length,
+    offeneToepfe: (daten?.batches ?? []).filter((b) => b.open).length,
+    tage: tage.length,
+    eintraege: tage.reduce((summe, day) => summe + (day.entries ?? []).length, 0),
+    ziele: hatZiele(daten?.goals),
+  };
+}
+
+/**
+ * Übersicht als eine Zeile, z. B.
+ * "58 Lebensmittel · 12 Rezepte · 14 Tage mit 87 Einträgen · 2 Töpfe · 1 offener Topf · Ziele gesetzt"
+ */
+export function uebersichtText(u) {
+  const teile = [
+    anzahlText(u.lebensmittel, 'Lebensmittel', 'Lebensmittel'),
+    anzahlText(u.rezepte, 'Rezept', 'Rezepte'),
+    `${anzahlText(u.tage, 'Tag', 'Tage')} mit ${anzahlText(u.eintraege, 'Eintrag', 'Einträgen')}`,
+    anzahlText(u.toepfe, 'Topf', 'Töpfe'),
+  ];
+  if (u.offeneToepfe > 0) teile.push(anzahlText(u.offeneToepfe, 'offener Topf', 'offene Töpfe'));
+  teile.push(u.ziele ? 'Ziele gesetzt' : 'keine Ziele');
+  return teile.join(' · ');
+}
+
+/** Zeitpunkt aus dem Backup als "29.11.2026, 14:05" (Uhr des Geräts). Unbekannt → "". */
+export function backupZeitText(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${zweistellig(d.getDate())}.${zweistellig(d.getMonth() + 1)}.${d.getFullYear()}, ${uhrzeit(d)}`;
+}

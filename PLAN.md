@@ -235,7 +235,7 @@ Jeder Schritt endet mit einem **Test, den ich selbst machen kann**. Erst wenn de
 
 **Fertig, wenn:** Ich meine Ziele setzen kann und die Balken stimmen.
 
-### - [ ] Schritt 8: Backup
+### - [x] Schritt 8: Backup
 - „Backup exportieren“ → lädt eine JSON-Datei mit allen Daten herunter (Dateiname mit Datum)
 - „Backup importieren“ → Datei wählen, Vorschau („X Lebensmittel, Y Tage“), nach Bestätigung ersetzen
 

@@ -211,6 +211,102 @@ export function starte(speicher, startdaten, optionen = {}) {
   }
 }
 
+// ----- Backup einspielen -----
+
+// Hier liegt die Kopie der Daten von vor dem letzten Backup-Import (nur die jeweils letzte).
+// Notfalls kann man daraus den alten Stand wiederherstellen.
+export const VOR_IMPORT_SCHLUESSEL = 'tracker.vorImport';
+
+/**
+ * Bringt die Daten eines (geprüften) Backups auf die aktuelle Version.
+ * Ältere Backups laufen durch dieselben MIGRATIONEN wie beim App-Start.
+ * backup: Ergebnis von pruefeBackup(...).backup
+ * Ergebnis: { ok, daten?, fehler? }
+ * optionen (nur für Tests): { aktuelleVersion, migrationen }
+ */
+export function migriereBackup(backup, optionen = {}) {
+  const aktuelle = optionen.aktuelleVersion ?? AKTUELLE_VERSION;
+  if (backup.version === aktuelle) return { ok: true, daten: backup.daten };
+
+  const zwischen = new Arbeitsspeicher();
+  for (const [bereich, schluessel] of Object.entries(BEREICHE)) {
+    zwischen.setItem(schluessel, JSON.stringify(backup.daten[bereich] ?? standardwert(bereich)));
+  }
+  zwischen.setItem(VERSION_SCHLUESSEL, String(backup.version));
+  const start = starte(zwischen, {}, optionen);
+  if (!start.ok) {
+    return { ok: false, fehler: 'Das Backup stammt von einer älteren Version und konnte nicht umgewandelt werden. Es wurde nichts verändert.' };
+  }
+  const daten = {};
+  for (const bereich of Object.keys(BEREICHE)) daten[bereich] = lade(zwischen, bereich).wert;
+  return { ok: true, daten };
+}
+
+/**
+ * Ersetzt ALLE Bereiche durch die Daten aus einem Backup.
+ * 1. Merkt sich den alten Stand und legt ihn als Sicherheitskopie ab (VOR_IMPORT_SCHLUESSEL).
+ * 2. Schreibt alle Bereiche.
+ * 3. Klappt etwas nicht (z. B. Speicher voll), wird der alte Stand komplett zurückgeschrieben –
+ *    es bleibt nie eine Mischung aus alt und neu.
+ * Sicherheitskopien beschädigter Daten (tracker.defekt.*) werden nie angefasst.
+ * Ergebnis: { ok, kopie (true = Sicherheitskopie angelegt), fehler? }
+ */
+export function ersetzeAlles(speicher, daten, zeitpunkt = new Date(), optionen = {}) {
+  const aktuelle = optionen.aktuelleVersion ?? AKTUELLE_VERSION;
+  const schluessel = [...Object.values(BEREICHE), VERSION_SCHLUESSEL];
+
+  // Neue Inhalte vorbereiten, bevor irgendetwas geschrieben wird
+  const neu = {};
+  for (const [bereich, k] of Object.entries(BEREICHE)) {
+    neu[k] = JSON.stringify(daten[bereich] ?? standardwert(bereich));
+  }
+  neu[VERSION_SCHLUESSEL] = String(aktuelle);
+
+  // 1. Alten Stand merken
+  let alt;
+  let alteKopie;
+  try {
+    alt = Object.fromEntries(schluessel.map((k) => [k, speicher.getItem(k)]));
+    alteKopie = speicher.getItem(VOR_IMPORT_SCHLUESSEL);
+  } catch (err) {
+    return { ok: false, kopie: false, fehler: `${fehlerText(err)} Es wurde nichts verändert.` };
+  }
+
+  // Sicherheitskopie. Passt sie nicht mehr in den Speicher, geht es trotzdem weiter:
+  // der alte Stand liegt ja noch im Arbeitsspeicher und wird bei Fehlern zurückgeschrieben.
+  let kopie = false;
+  try {
+    speicher.setItem(VOR_IMPORT_SCHLUESSEL, JSON.stringify({ gesichert: zeitpunkt.toISOString(), eintraege: alt }));
+    kopie = true;
+  } catch { /* siehe oben */ }
+
+  // 2. Alles schreiben
+  try {
+    for (const k of schluessel) speicher.setItem(k, neu[k]);
+    return { ok: true, kopie };
+  } catch (err) {
+    // 3. Zurückrollen: erst alles Neue entfernen (schafft Platz), dann alten Stand zurückschreiben.
+    //    So braucht das Zurückschreiben nie mehr Platz als die Daten vorher.
+    try {
+      speicher.removeItem(VOR_IMPORT_SCHLUESSEL);
+      for (const k of schluessel) speicher.removeItem(k);
+      for (const k of schluessel) {
+        if (alt[k] !== null) speicher.setItem(k, alt[k]);
+      }
+    } catch {
+      return {
+        ok: false, kopie: false,
+        fehler: 'Das Backup konnte nicht eingespielt werden, und der alte Stand ließ sich nicht vollständig zurückschreiben. Bitte lade die Seite nicht neu und versuche, ein Backup zu exportieren.',
+      };
+    }
+    try {
+      if (alteKopie !== null) speicher.setItem(VOR_IMPORT_SCHLUESSEL, alteKopie);
+    } catch { /* die ältere Kopie ist nicht wichtig */ }
+    const grund = istSpeicherVoll(err) ? 'Der Speicher auf diesem Gerät ist zu voll.' : fehlerText(err);
+    return { ok: false, kopie: false, fehler: `Das Backup konnte nicht eingespielt werden. ${grund} Deine bisherigen Daten sind unverändert.` };
+  }
+}
+
 // ----- Ersatz-Speicher -----
 
 /**

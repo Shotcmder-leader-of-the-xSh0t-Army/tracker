@@ -8,8 +8,11 @@ import {
   summeEintraege, tageMitEintrag, tageMitGeaendertemEintrag, tageOhneEintrag, toepfeMitLeerem, uhrzeit,
   verschiebeTag, zahlFuerFeld, zielFortschritt, zielRestText, zielWert, zielZahl, zieleText, zuletztGramm,
   zuletztMitDaten, zuletztPortionen, pruefeZiele, ZIEL_FELDER,
+  backupDateiname, backupText, backupUebersicht, backupZeitText, erstelleBackup, pruefeBackup, uebersichtText,
 } from './logic.js';
-import { BEREICHE, Arbeitsspeicher, fehlerText, lade, speichere, starte } from './storage.js';
+import {
+  AKTUELLE_VERSION, BEREICHE, Arbeitsspeicher, ersetzeAlles, fehlerText, lade, migriereBackup, speichere, starte,
+} from './storage.js';
 import { STARTDATEN } from './seed.js';
 
 // ===== Speicher =====
@@ -1676,6 +1679,121 @@ tp.formular.addEventListener('input', (e) => {
 tp.formular.addEventListener('submit', speichereTopf);
 tp.abbrechen.addEventListener('click', () => tp.dialog.close());
 tp.loeschen.addEventListener('click', loescheTopf);
+
+// ===== Einstellungen: Backup =====
+
+const bk = {
+  exportieren: document.getElementById('bk-exportieren'),
+  importieren: document.getElementById('bk-importieren'),
+  datei: document.getElementById('bk-datei'),
+  fehler: document.getElementById('bk-fehler'),
+  meldung: document.getElementById('bk-meldung'),
+};
+
+// Zeigt entweder eine Fehlermeldung oder eine ruhige Info unter den Knöpfen
+function zeigeBackupMeldung({ fehler = '', info = '' }) {
+  zeigeMeldung(bk.fehler, fehler);
+  zeigeMeldung(bk.meldung, info);
+}
+
+function exportiereBackup() {
+  const backup = erstelleBackup(daten, AKTUELLE_VERSION, new Date());
+  const name = backupDateiname(heuteSchluessel());
+  const url = URL.createObjectURL(new Blob([backupText(backup)], { type: 'application/json' }));
+  const link = el('a');
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  zeigeBackupMeldung({ info: `Die Datei „${name}“ wird heruntergeladen.` });
+}
+
+function backupWaehlen() {
+  if (nurLesen) {
+    zeigeBackupMeldung({ fehler: 'Gerade kann nichts gespeichert werden (siehe Hinweis oben). Deshalb ist das Einspielen gesperrt.' });
+    return;
+  }
+  zeigeBackupMeldung({});
+  bk.datei.value = ''; // damit dieselbe Datei auch zweimal hintereinander gewählt werden kann
+  bk.datei.click();
+}
+
+// Alle Bereiche neu aus dem Speicher laden und jede Ansicht neu zeichnen
+function nachImportNeuZeigen() {
+  for (const bereich of Object.keys(BEREICHE)) daten[bereich] = lade(speicher, bereich).wert;
+  speicherHinweis = '';
+  zeigeHinweise();
+  zeigeDatenstand();
+  zeigeLebensmittel();
+  zeigeOffeneToepfe();
+  zeigeRezepte();
+  zeigeZiele();
+  zeigeToepfe();
+  zeigeHeute();
+}
+
+async function backupGewaehlt() {
+  const datei = bk.datei.files?.[0];
+  if (!datei) return;
+  if (datei.size > 50 * 1024 * 1024) {
+    zeigeBackupMeldung({ fehler: 'Die Datei ist viel zu groß für ein Backup dieser App. Es wurde nichts verändert.' });
+    return;
+  }
+  let text;
+  try {
+    text = await datei.text();
+  } catch {
+    zeigeBackupMeldung({ fehler: 'Die Datei konnte nicht gelesen werden. Es wurde nichts verändert.' });
+    return;
+  }
+
+  const geprueft = pruefeBackup(text, AKTUELLE_VERSION);
+  if (!geprueft.ok) {
+    zeigeBackupMeldung({ fehler: geprueft.fehler });
+    return;
+  }
+  const migriert = migriereBackup(geprueft.backup);
+  if (!migriert.ok) {
+    zeigeBackupMeldung({ fehler: migriert.fehler });
+    return;
+  }
+
+  const zeit = backupZeitText(geprueft.backup.erstellt);
+  const antwort = await frage({
+    titel: 'Backup einspielen?',
+    text: [
+      zeit ? `Backup vom ${zeit}:` : 'Im Backup:',
+      uebersichtText(backupUebersicht(migriert.daten)),
+      '',
+      'Jetzt auf diesem Gerät:',
+      uebersichtText(backupUebersicht(daten)),
+      '',
+      'Alle Daten auf diesem Gerät werden durch das Backup ersetzt.',
+    ].join('\n'),
+    knoepfe: [
+      { text: 'Abbrechen', wert: 'nein' },
+      { text: 'Ersetzen', wert: 'ja', art: 'gefahr' },
+    ],
+  });
+  if (antwort !== 'ja') {
+    zeigeBackupMeldung({ info: 'Abgebrochen. Es wurde nichts verändert.' });
+    return;
+  }
+
+  const ergebnis = ersetzeAlles(speicher, migriert.daten);
+  if (!ergebnis.ok) {
+    zeigeBackupMeldung({ fehler: ergebnis.fehler });
+    return;
+  }
+  nachImportNeuZeigen();
+  zeigeBackupMeldung({ info: zeit ? `Das Backup vom ${zeit} ist eingespielt.` : 'Das Backup ist eingespielt.' });
+}
+
+bk.exportieren.addEventListener('click', exportiereBackup);
+bk.importieren.addEventListener('click', backupWaehlen);
+bk.datei.addEventListener('change', backupGewaehlt);
 
 // ===== Tabs =====
 

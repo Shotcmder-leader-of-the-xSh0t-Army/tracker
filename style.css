@@ -346,7 +346,10 @@ body {
 
 .dialog-titel:focus { outline: none; }
 
-.dialog-text { margin: 0 0 18px; }
+.dialog-text {
+  margin: 0 0 18px;
+  white-space: pre-line; /* Zeilenumbrüche im Text (z. B. Backup-Vorschau) anzeigen */
+}
 
 .dialog-meldung {
   margin: 0 0 14px;
