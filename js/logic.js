@@ -717,3 +717,88 @@ export function pruefeTopf(eingabe, vorhandene = [], eigeneId = null) {
   const ok = Object.keys(fehler).length === 0;
   return ok ? { ok, fehler, werte: { name, tare } } : { ok, fehler };
 }
+
+// ===== Tagesziele (Schritt 7) =====
+
+// Reihenfolge der Ziele: kcal, Protein, KH, Fett
+export const ZIEL_FELDER = ['kcal', 'protein', 'carbs', 'fat'];
+
+// Obergrenzen gegen Tippfehler (z. B. eine Null zu viel). Hier ändern, falls nötig.
+const ZIEL_MAX = { kcal: 10000, protein: 1000, carbs: 1000, fat: 1000 };
+
+/**
+ * Prüft die Eingaben aus dem Formular "Tagesziele".
+ * eingabe: { kcal, protein, carbs, fat } als Texte. Leeres Feld = kein Ziel für diesen Wert.
+ * Ergebnis: { ok, fehler: { kcal?, protein?, carbs?, fat? }, werte? }
+ * werte: { kcal, protein, carbs, fat } (nicht gesetzte = null) oder null, wenn alle leer sind.
+ */
+export function pruefeZiele(eingabe) {
+  const fehler = {};
+  const werte = {};
+  for (const feld of ZIEL_FELDER) {
+    const text = String(eingabe?.[feld] ?? '').trim();
+    const zahl = leseZahl(text);
+    const einheit = feld === 'kcal' ? 'kcal' : 'g';
+    if (text === '') werte[feld] = null;
+    else if (zahl === null) fehler[feld] = 'Das ist keine Zahl.';
+    else if (zahl <= 0) fehler[feld] = 'Bitte mehr als 0 eingeben – oder leer lassen.';
+    else if (zahl >= ZIEL_MAX[feld]) fehler[feld] = `Bitte weniger als ${formatZahl(ZIEL_MAX[feld])} ${einheit} eingeben.`;
+    else werte[feld] = zahl;
+  }
+  if (Object.keys(fehler).length > 0) return { ok: false, fehler };
+  const alleLeer = ZIEL_FELDER.every((feld) => werte[feld] === null);
+  return { ok: true, fehler, werte: alleLeer ? null : werte };
+}
+
+/** Ziel für einen Wert (z. B. "protein") oder null, wenn keins gesetzt ist. */
+export function zielWert(goals, feld) {
+  const wert = goals?.[feld];
+  return typeof wert === 'number' && Number.isFinite(wert) && wert > 0 ? wert : null;
+}
+
+/** true, wenn mindestens ein Ziel gesetzt ist. */
+export function hatZiele(goals) {
+  return ZIEL_FELDER.some((feld) => zielWert(goals, feld) !== null);
+}
+
+/**
+ * Wie weit ist ein Wert vom Ziel? ziel = null → null.
+ * Ergebnis: { anteil (0 bis 1, für die Balkenbreite), rest (Ziel − Ist, negativ = darüber), ueber }
+ */
+export function zielFortschritt(ist, ziel) {
+  if (typeof ziel !== 'number' || !(ziel > 0)) return null;
+  const anteil = Math.min(1, Math.max(0, ist / ziel));
+  return { anteil, rest: ziel - ist, ueber: ist > ziel };
+}
+
+// Zahl für Ziele: höchstens eine Nachkommastelle, keine überflüssige Null ("160", "85,5", "2.600")
+export function zielZahl(wert) {
+  const text = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 }).format(wert);
+  return text === '-0' ? '0' : text;
+}
+
+/**
+ * Text zum Abstand vom Ziel, ohne Wertung: "noch 1.230 kcal" oder "+320 kcal" (festes Leerzeichen vor der Einheit).
+ * Gerechnet wird mit dem angezeigten (gerundeten) Ist-Wert, damit Ist + Rest = Ziel aufgeht.
+ * stellen: Nachkommastellen wie in der Anzeige (kcal 0, Makros 1), einheit: "kcal" oder "g"
+ */
+export function zielRestText(ist, ziel, stellen, einheit) {
+  const faktor = 10 ** stellen;
+  const istGerundet = Math.round(ist * faktor) / faktor;
+  const rest = Math.round((ziel - istGerundet) * faktor) / faktor;
+  return rest >= 0
+    ? `noch ${formatZahl(rest, stellen)} ${einheit}`
+    : `+${formatZahl(-rest, stellen)} ${einheit}`;
+}
+
+/**
+ * Ziele als eine Zeile, z. B. "2.600 kcal · 160 g Protein · 85 g Fett". Keine Ziele → "".
+ * (Zwischen Zahl und Einheit steht ein festes Leerzeichen, damit nie getrennt umbrochen wird.)
+ */
+export function zieleText(goals) {
+  const namen = { kcal: '', protein: ' Protein', carbs: ' KH', fat: ' Fett' };
+  return ZIEL_FELDER
+    .filter((feld) => zielWert(goals, feld) !== null)
+    .map((feld) => `${zielZahl(goals[feld])} ${feld === 'kcal' ? 'kcal' : 'g'}${namen[feld]}`)
+    .join(' · ');
+}

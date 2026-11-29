@@ -36,14 +36,14 @@
           </button>
         </div>
 
-        <!-- Summen des Tages (Ziele kommen in Schritt 7) -->
+        <!-- Summen des Tages und Fortschritt zu den Tageszielen (Ziele stellt man in den Einstellungen ein) -->
         <div class="summe" aria-live="polite">
-          <p class="summe-kcal"><span id="summe-kcal">0</span> <span class="summe-einheit">kcal</span></p>
-          <div class="summe-makros">
-            <p><span class="summe-wert" id="summe-protein">0,0 g</span><span class="summe-name">Protein</span></p>
-            <p><span class="summe-wert" id="summe-carbs">0,0 g</span><span class="summe-name">KH</span></p>
-            <p><span class="summe-wert" id="summe-fat">0,0 g</span><span class="summe-name">Fett</span></p>
-          </div>
+          <p class="summe-kcal"><span id="summe-kcal">0</span> <span class="summe-einheit" id="summe-kcal-einheit">kcal</span></p>
+          <div class="balken balken-gross" id="balken-kcal" aria-hidden="true" hidden><span class="balken-fuellung"></span></div>
+          <p class="summe-rest" id="rest-kcal" hidden></p>
+          <!-- Protein, KH, Fett: ohne Ziele drei Spalten, mit Zielen Zeilen mit Balken. Wird von app.js gefüllt. -->
+          <div id="summe-makros"></div>
+          <button class="ziele-link" type="button" id="ziele-festlegen" hidden>Ziele festlegen</button>
         </div>
 
         <button class="knopf knopf-haupt knopf-gross" type="button" id="eintragen-oeffnen">+ Eintragen</button>
@@ -77,15 +77,20 @@
         <p class="platzhalter" id="lm-leer" hidden>Nichts gefunden.</p>
       </section>
       <section class="seite" data-seite="einstellungen" hidden>
+        <!-- Tagesziele – erscheinen als Balken auf der Heute-Seite -->
+        <h2 class="abschnitt-titel">Tagesziele</h2>
+        <p class="abschnitt-text" id="zl-text"></p>
+        <button class="knopf knopf-haupt" type="button" id="zl-bearbeiten">Ziele festlegen</button>
+
         <!-- Töpfe mit Leergewicht – der Topf-Rechner zieht es beim Wiegen ab -->
-        <h2 class="abschnitt-titel">Töpfe</h2>
+        <h2 class="abschnitt-titel abstand-gross">Töpfe</h2>
         <p class="abschnitt-text">Mit Leergewicht. Dann wiegst du nach dem Kochen einfach den ganzen Topf.</p>
         <!-- Wird von app.js gefüllt -->
         <ul class="liste" id="tp-liste"></ul>
         <p class="platzhalter klein" id="tp-leer" hidden>Noch keine Töpfe.</p>
         <button class="knopf knopf-haupt abstand-oben" type="button" id="tp-neu">+ Neuer Topf</button>
 
-        <!-- Ziele und Backup kommen in Schritt 7 und 8 -->
+        <!-- Backup kommt in Schritt 8 -->
         <p class="datenstand abstand-gross" id="datenstand"></p>
       </section>
     </main>
@@ -350,6 +355,42 @@
         <button class="knopf knopf-haupt" type="submit">Speichern</button>
       </div>
       <button class="knopf knopf-gefahr abstand-oben" type="button" id="tp-loeschen">Topf löschen</button>
+    </form>
+  </dialog>
+
+  <!-- Formular: Tagesziele. Leeres Feld = kein Ziel für diesen Wert. -->
+  <dialog class="dialog" id="zl-dialog" aria-labelledby="zl-titel">
+    <form class="dialog-innen" id="zl-formular" novalidate>
+      <h2 class="dialog-titel" id="zl-titel" tabindex="-1">Tagesziele</h2>
+      <div class="felder-raster">
+        <label class="feld">
+          <span class="feld-name">kcal</span>
+          <input class="eingabe" name="kcal" type="text" inputmode="decimal" autocomplete="off">
+          <span class="feldfehler" data-fehler-fuer="kcal"></span>
+        </label>
+        <label class="feld">
+          <span class="feld-name">Protein (g)</span>
+          <input class="eingabe" name="protein" type="text" inputmode="decimal" autocomplete="off">
+          <span class="feldfehler" data-fehler-fuer="protein"></span>
+        </label>
+        <label class="feld">
+          <span class="feld-name">Kohlenhydrate (g)</span>
+          <input class="eingabe" name="carbs" type="text" inputmode="decimal" autocomplete="off">
+          <span class="feldfehler" data-fehler-fuer="carbs"></span>
+        </label>
+        <label class="feld">
+          <span class="feld-name">Fett (g)</span>
+          <input class="eingabe" name="fat" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done">
+          <span class="feldfehler" data-fehler-fuer="fat"></span>
+        </label>
+      </div>
+      <p class="feld-tipp">Leer lassen = kein Ziel für diesen Wert.</p>
+      <p class="dialog-meldung" id="zl-meldung" hidden></p>
+      <div class="knopfreihe">
+        <button class="knopf knopf-zweit" type="button" id="zl-abbrechen">Abbrechen</button>
+        <button class="knopf knopf-haupt" type="submit">Speichern</button>
+      </div>
+      <button class="knopf knopf-gefahr abstand-oben" type="button" id="zl-entfernen">Alle Ziele entfernen</button>
     </form>
   </dialog>
 

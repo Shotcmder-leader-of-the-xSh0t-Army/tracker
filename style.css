@@ -526,6 +526,97 @@ p.feldfehler { margin: -4px 0 12px; }
   color: var(--text-leise);
 }
 
+/* ----- Fortschritt zu den Tageszielen ----- */
+/* Balken: Spur in Linienfarbe, Füllung in Akzentfarbe.
+   Über dem Ziel bleibt die Farbe gleich – bewusst keine Warnfarbe. */
+.balken {
+  height: 8px;
+  overflow: hidden;
+  background: var(--linie);
+  border-radius: 4px;
+}
+
+.balken-gross {
+  height: 10px;
+  margin-top: 10px;
+  border-radius: 5px;
+}
+
+.balken-fuellung {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--akzent);
+  border-radius: inherit;
+}
+
+.summe .summe-rest {
+  margin-top: 6px;
+  font-size: 15px;
+  color: var(--text-leise);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Protein, KH, Fett mit Zielen: je eine Zeile, Balken darunter */
+.ziel-zeilen {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+  text-align: left;
+}
+
+.summe .ziel-kopf {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.ziel-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+}
+
+.ziel-name { font-weight: 600; }
+
+.ziel-rest,
+.ziel-von {
+  font-size: 14px;
+  color: var(--text-leise);
+  font-variant-numeric: tabular-nums;
+}
+
+.ziel-wert {
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ziel-von { font-weight: 400; }
+
+/* Kleiner Hinweis, wenn noch keine Ziele gesetzt sind */
+.ziele-link {
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 15px;
+  color: var(--akzent);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.ziele-link:focus-visible {
+  outline: 2px solid var(--akzent);
+}
+
 .knopf-gross {
   min-height: 56px;
   font-size: 19px;

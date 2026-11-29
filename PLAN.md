@@ -228,7 +228,7 @@ Jeder Schritt endet mit einem **Test, den ich selbst machen kann**. Erst wenn de
 
 **Fertig, wenn:** Das Rechenbeispiel aus Abschnitt 4 genau ≈ 567 kcal ergibt und ich an den Folgetagen Reste aus demselben Topf eintragen kann.
 
-### - [ ] Schritt 7: Ziele
+### - [x] Schritt 7: Ziele
 - Ziele in den Einstellungen eintragen
 - Fortschrittsbalken auf der Heute-Seite (Ist / Ziel, verbleibende Menge). Über dem Ziel: neutrale Farbe, **keine** Warnungen oder Kommentare
 - Wenn keine Ziele gesetzt sind: nur Summen zeigen und einen kleinen Hinweis „Ziele festlegen“

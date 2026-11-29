@@ -1,12 +1,13 @@
 // Oberfläche der App. Rechnen passiert NICHT hier, sondern in logic.js.
 import {
   aendereGramm, aenderePortionen, aktualisiereZuletzt, anzahlText, datumAnzeige, datumsSchluessel,
-  eintraegeSortiert, eintragsId, filtereLebensmittel, formatZahl, gekochtText, grammText, nachName,
+  eintraegeSortiert, eintragsId, filtereLebensmittel, formatZahl, gekochtText, grammText, hatZiele, nachName,
   naehrwerteFuer, neueId, neuerEintrag, neuerRezeptEintrag, neuerTopf, neuerTopfEintrag, offeneToepfe,
   portionenText, portionsKnoepfe, pro100Aus, pruefeFertigGewicht, pruefeGramm, pruefeKochen,
   pruefeLebensmittel, pruefePortionen, pruefeRezept, pruefeTopf, rezeptWerte, rezepteMitLebensmittel,
   summeEintraege, tageMitEintrag, tageMitGeaendertemEintrag, tageOhneEintrag, toepfeMitLeerem, uhrzeit,
-  verschiebeTag, zahlFuerFeld, zuletztGramm, zuletztMitDaten, zuletztPortionen,
+  verschiebeTag, zahlFuerFeld, zielFortschritt, zielRestText, zielWert, zielZahl, zieleText, zuletztGramm,
+  zuletztMitDaten, zuletztPortionen, pruefeZiele, ZIEL_FELDER,
 } from './logic.js';
 import { BEREICHE, Arbeitsspeicher, fehlerText, lade, speichere, starte } from './storage.js';
 import { STARTDATEN } from './seed.js';
@@ -315,9 +316,11 @@ const ht = {
   titel: document.getElementById('tag-titel'),
   unter: document.getElementById('tag-unter'),
   kcal: document.getElementById('summe-kcal'),
-  protein: document.getElementById('summe-protein'),
-  carbs: document.getElementById('summe-carbs'),
-  fat: document.getElementById('summe-fat'),
+  kcalEinheit: document.getElementById('summe-kcal-einheit'),
+  kcalBalken: document.getElementById('balken-kcal'),
+  kcalRest: document.getElementById('rest-kcal'),
+  makros: document.getElementById('summe-makros'),
+  zieleFestlegen: document.getElementById('ziele-festlegen'),
   eintragen: document.getElementById('eintragen-oeffnen'),
   liste: document.getElementById('heute-liste'),
   leer: document.getElementById('heute-leer'),
@@ -375,13 +378,69 @@ function zeigeHeute() {
 
   const eintraege = eintraegeSortiert(daten.days?.[angezeigterTag]);
   const summe = summeEintraege(eintraege);
-  ht.kcal.textContent = formatZahl(summe.kcal);
-  ht.protein.textContent = makroText(summe.protein);
-  ht.carbs.textContent = makroText(summe.carbs);
-  ht.fat.textContent = makroText(summe.fat);
+  zeigeSummeUndZiele(summe, daten.goals);
 
   ht.liste.replaceChildren(...eintraege.map(eintragZeile));
   ht.leer.hidden = eintraege.length > 0;
+}
+
+// Stellt die Breite eines Balkens ein (anteil 0 bis 1)
+function setzeBalken(balken, anteil) {
+  balken.querySelector('.balken-fuellung').style.width = `${(anteil * 100).toFixed(1)}%`;
+}
+
+function neuerBalken(anteil) {
+  const balken = el('div', 'balken');
+  balken.setAttribute('aria-hidden', 'true'); // die Zahlen daneben sagen dasselbe
+  balken.append(el('span', 'balken-fuellung'));
+  setzeBalken(balken, anteil);
+  return balken;
+}
+
+// Protein, KH, Fett mit Beschriftung
+const MAKROS = [['protein', 'Protein'], ['carbs', 'KH'], ['fat', 'Fett']];
+
+/**
+ * Oberer Kasten der Heute-Seite: Summen und – falls Ziele gesetzt sind – Ist / Ziel mit Balken.
+ * Über dem Ziel bleibt alles in derselben ruhigen Farbe, ohne Warnung (PLAN.md Abschnitt 8).
+ */
+function zeigeSummeUndZiele(summe, goals) {
+  // kcal
+  const kcalZiel = zielWert(goals, 'kcal');
+  ht.kcal.textContent = formatZahl(summe.kcal);
+  ht.kcalEinheit.textContent = kcalZiel === null ? 'kcal' : `/ ${zielZahl(kcalZiel)} kcal`;
+  ht.kcalBalken.hidden = kcalZiel === null;
+  ht.kcalRest.hidden = kcalZiel === null;
+  if (kcalZiel !== null) {
+    setzeBalken(ht.kcalBalken, zielFortschritt(summe.kcal, kcalZiel).anteil);
+    ht.kcalRest.textContent = zielRestText(summe.kcal, kcalZiel, 0, 'kcal');
+  }
+
+  // Protein, KH, Fett: ohne Makro-Ziele drei Spalten wie bisher, sonst je eine Zeile mit Balken
+  const mitMakroZielen = MAKROS.some(([feld]) => zielWert(goals, feld) !== null);
+  ht.makros.className = mitMakroZielen ? 'ziel-zeilen' : 'summe-makros';
+  ht.makros.replaceChildren(...MAKROS.map(([feld, name]) => {
+    if (!mitMakroZielen) {
+      const p = el('p');
+      p.append(el('span', 'summe-wert', makroText(summe[feld])), el('span', 'summe-name', name));
+      return p;
+    }
+    const ziel = zielWert(goals, feld);
+    const reihe = el('div', 'ziel-zeile');
+    const kopf = el('p', 'ziel-kopf');
+    const links = el('span', 'ziel-links');
+    links.append(el('span', 'ziel-name', name));
+    if (ziel !== null) links.append(el('span', 'ziel-rest', zielRestText(summe[feld], ziel, 1, 'g')));
+    const wert = el('span', 'ziel-wert', ziel === null ? makroText(summe[feld]) : formatZahl(summe[feld], 1));
+    if (ziel !== null) wert.append(el('span', 'ziel-von', ` / ${zielZahl(ziel)} g`));
+    kopf.append(links, wert);
+    reihe.append(kopf);
+    if (ziel !== null) reihe.append(neuerBalken(zielFortschritt(summe[feld], ziel).anteil));
+    return reihe;
+  }));
+
+  // Gar keine Ziele: kleiner Hinweis zum Festlegen
+  ht.zieleFestlegen.hidden = hatZiele(goals);
 }
 
 function geheZuTag(tag) {
@@ -392,6 +451,7 @@ function geheZuTag(tag) {
 ht.zurueck.addEventListener('click', () => geheZuTag(verschiebeTag(angezeigterTag, -1)));
 ht.vor.addEventListener('click', () => geheZuTag(verschiebeTag(angezeigterTag, 1)));
 ht.datum.addEventListener('click', () => geheZuTag(heuteSchluessel()));
+ht.zieleFestlegen.addEventListener('click', () => oeffneZiele());
 ht.liste.addEventListener('click', (e) => {
   const z = e.target.closest('.lm-zeile');
   if (!z) return;
@@ -1416,6 +1476,93 @@ tr.formular.addEventListener('keydown', (e) => {
 tr.formular.addEventListener('submit', speichereKochen);
 tr.abbrechen.addEventListener('click', () => tr.dialog.close());
 
+// ===== Einstellungen: Tagesziele =====
+
+const zl = {
+  text: document.getElementById('zl-text'),
+  bearbeiten: document.getElementById('zl-bearbeiten'),
+  dialog: document.getElementById('zl-dialog'),
+  formular: document.getElementById('zl-formular'),
+  titel: document.getElementById('zl-titel'),
+  meldung: document.getElementById('zl-meldung'),
+  abbrechen: document.getElementById('zl-abbrechen'),
+  entfernen: document.getElementById('zl-entfernen'),
+};
+
+function zeigeZiele() {
+  const gesetzt = hatZiele(daten.goals);
+  zl.text.textContent = gesetzt ? zieleText(daten.goals) : 'Noch keine Ziele. Ohne Ziele zeigt die Heute-Seite nur die Summen.';
+  zl.bearbeiten.textContent = gesetzt ? 'Ziele bearbeiten' : 'Ziele festlegen';
+}
+
+function zeigeZieleFehler(fehler) {
+  for (const feld of ZIEL_FELDER) {
+    zl.formular.querySelector(`[data-fehler-fuer="${feld}"]`).textContent = fehler[feld] ?? '';
+    const eingabe = zl.formular.elements[feld];
+    if (fehler[feld]) eingabe.setAttribute('aria-invalid', 'true');
+    else eingabe.removeAttribute('aria-invalid');
+  }
+}
+
+function oeffneZiele() {
+  const f = zl.formular.elements;
+  for (const feld of ZIEL_FELDER) {
+    const ziel = zielWert(daten.goals, feld);
+    f[feld].value = ziel === null ? '' : zahlFuerFeld(ziel);
+  }
+  zeigeZieleFehler({});
+  zeigeMeldung(zl.meldung, '');
+  zl.entfernen.hidden = !hatZiele(daten.goals);
+  zl.dialog.showModal();
+  f.kcal.focus();
+}
+
+// Nach dem Speichern: Einstellungen und Heute-Seite neu anzeigen
+function zieleGespeichert() {
+  zl.dialog.close();
+  zeigeZiele();
+  zeigeHeute();
+}
+
+function speichereZiele(event) {
+  event.preventDefault();
+  const f = zl.formular.elements;
+  const eingabe = Object.fromEntries(ZIEL_FELDER.map((feld) => [feld, f[feld].value]));
+  const ergebnis = pruefeZiele(eingabe);
+  zeigeZieleFehler(ergebnis.fehler);
+  if (!ergebnis.ok) {
+    zeigeMeldung(zl.meldung, '');
+    f[ZIEL_FELDER.find((feld) => ergebnis.fehler[feld])].focus();
+    return;
+  }
+  if (speichern('goals', ergebnis.werte)) zieleGespeichert();
+  else zeigeMeldung(zl.meldung, speicherHinweis);
+}
+
+async function entferneZiele() {
+  const antwort = await frage({
+    titel: 'Alle Ziele entfernen?',
+    text: 'Die Heute-Seite zeigt dann nur noch die Summen. Deine Einträge bleiben unverändert.',
+    knoepfe: [
+      { text: 'Abbrechen', wert: 'nein' },
+      { text: 'Entfernen', wert: 'ja', art: 'gefahr' },
+    ],
+  });
+  if (antwort !== 'ja') return;
+  if (speichern('goals', null)) zieleGespeichert();
+  else zeigeMeldung(zl.meldung, speicherHinweis);
+}
+
+zl.bearbeiten.addEventListener('click', oeffneZiele);
+zl.formular.addEventListener('input', (e) => {
+  const fehlerEl = zl.formular.querySelector(`[data-fehler-fuer="${e.target.name}"]`);
+  if (fehlerEl) fehlerEl.textContent = '';
+  e.target.removeAttribute('aria-invalid');
+});
+zl.formular.addEventListener('submit', speichereZiele);
+zl.abbrechen.addEventListener('click', () => zl.dialog.close());
+zl.entfernen.addEventListener('click', entferneZiele);
+
 // ===== Einstellungen: Töpfe mit Leergewicht =====
 
 const tp = {
@@ -1572,5 +1719,6 @@ zeigeDatenstand();
 zeigeLebensmittel();
 zeigeOffeneToepfe();
 zeigeRezepte();
+zeigeZiele();
 zeigeToepfe();
 zeigeHeute();
