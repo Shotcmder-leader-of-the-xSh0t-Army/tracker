@@ -97,7 +97,7 @@ export function filtereLebensmittel(foods, suche) {
  * "Tofu natur" → "tofu-natur", "Kürbiskerne" → "kuerbiskerne".
  * Ist der Kurzname schon vergeben, wird -2, -3 … angehängt.
  */
-export function neueId(name, vorhandeneIds) {
+export function neueId(name, vorhandeneIds, ersatzwort = 'lebensmittel') {
   const belegt = new Set(vorhandeneIds);
   const basis = String(name ?? '')
     .toLocaleLowerCase('de')
@@ -105,7 +105,7 @@ export function neueId(name, vorhandeneIds) {
     .normalize('NFD').replace(/[̀-ͯ]/g, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    || 'lebensmittel';
+    || ersatzwort;
   if (!belegt.has(basis)) return basis;
   for (let i = 2; ; i++) {
     if (!belegt.has(`${basis}-${i}`)) return `${basis}-${i}`;
@@ -343,28 +343,159 @@ export const ZULETZT_MAX = 12;
 
 /**
  * Setzt etwas an den Anfang von "Zuletzt gegessen".
- * eintrag: { type: "food", id, grams } – grams = zuletzt benutzte Menge.
+ * eintrag: { type: "food", id, grams } – grams = zuletzt benutzte Menge,
+ *       oder { type: "recipe", id, portions } – portions = zuletzt benutzte Anzahl Portionen.
  * Doppelte (gleicher type + id) werden entfernt, höchstens ZULETZT_MAX bleiben.
  */
 export function aktualisiereZuletzt(recent, eintrag) {
   const alt = Array.isArray(recent) ? recent : [];
   const rest = alt.filter((r) => !(r?.type === eintrag.type && r?.id === eintrag.id));
-  return [{ type: eintrag.type, id: eintrag.id, grams: eintrag.grams }, ...rest].slice(0, ZULETZT_MAX);
+  const neu = eintrag.type === 'recipe'
+    ? { type: 'recipe', id: eintrag.id, portions: eintrag.portions }
+    : { type: eintrag.type, id: eintrag.id, grams: eintrag.grams };
+  return [neu, ...rest].slice(0, ZULETZT_MAX);
 }
 
 /**
- * "Zuletzt gegessen" mit den zugehörigen Lebensmitteln.
- * Gelöschte Lebensmittel fallen heraus. Ergebnis: [{ food, grams }]
+ * "Zuletzt gegessen" mit den zugehörigen Lebensmitteln und Rezepten.
+ * Gelöschte fallen heraus. Ergebnis: [{ food, grams }] bzw. [{ recipe, portions }]
  */
-export function zuletztMitDaten(recent, foods) {
-  const nachId = new Map((foods ?? []).map((f) => [f.id, f]));
+export function zuletztMitDaten(recent, foods, recipes = []) {
+  const foodNachId = new Map((foods ?? []).map((f) => [f.id, f]));
+  const rezeptNachId = new Map((recipes ?? []).map((r) => [r.id, r]));
   const liste = [];
   for (const r of Array.isArray(recent) ? recent : []) {
-    if (r?.type !== 'food') continue; // Rezepte und Töpfe kommen in Schritt 5 und 6
-    const food = nachId.get(r.id);
-    if (food) liste.push({ food, grams: r.grams > 0 ? r.grams : null });
+    if (r?.type === 'food') {
+      const food = foodNachId.get(r.id);
+      if (food) liste.push({ food, grams: r.grams > 0 ? r.grams : null });
+    } else if (r?.type === 'recipe') {
+      const recipe = rezeptNachId.get(r.id);
+      if (recipe) liste.push({ recipe, portions: r.portions > 0 ? r.portions : null });
+    }
+    // Töpfe kommen in Schritt 6
   }
   return liste;
+}
+
+/** Zuletzt benutzte Anzahl Portionen für ein Rezept, sonst null. */
+export function zuletztPortionen(recent, recipeId) {
+  const r = (Array.isArray(recent) ? recent : []).find((x) => x?.type === 'recipe' && x?.id === recipeId);
+  return r && r.portions > 0 ? r.portions : null;
+}
+
+// ===== Rezepte =====
+
+/**
+ * Werte eines Rezepts, frisch aus den aktuellen Lebensmitteln berechnet.
+ * Ergebnis: { summe, proPortion, gramm, fehlend }
+ *   summe      = alle Zutaten zusammen (kcal, protein, carbs, fat)
+ *   proPortion = summe / Portionen des Rezepts
+ *   gramm      = Gesamtgewicht der Zutaten (roh)
+ *   fehlend    = foodIds, zu denen es kein Lebensmittel mehr gibt (werden nicht mitgerechnet)
+ */
+export function rezeptWerte(recipe, foods) {
+  const nachId = new Map((foods ?? []).map((f) => [f.id, f]));
+  const summe = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
+  let gramm = 0;
+  const fehlend = [];
+  for (const z of recipe?.ingredients ?? []) {
+    const food = nachId.get(z.foodId);
+    if (!food) { fehlend.push(z.foodId); continue; }
+    const werte = naehrwerteFuer(food, Number(z.grams) || 0);
+    for (const n of NAEHRWERTE) summe[n] += werte[n];
+    gramm += Number(z.grams) || 0;
+  }
+  const portionen = recipe?.portions > 0 ? recipe.portions : 1;
+  const proPortion = {};
+  for (const n of NAEHRWERTE) proPortion[n] = summe[n] / portionen;
+  return { summe, proPortion, gramm, fehlend };
+}
+
+// Höchstens so viele Portionen (für ein Rezept und beim Eintragen)
+export const PORTIONEN_MAX = 20;
+
+/**
+ * Prüft eine eingetippte Anzahl Portionen (Komma erlaubt, z. B. 0,5).
+ * Ergebnis: { ok: true, portionen } oder { ok: false, fehler: "Text" }
+ */
+export function pruefePortionen(text) {
+  const t = String(text ?? '').trim();
+  if (t === '') return { ok: false, fehler: 'Bitte die Anzahl Portionen eingeben.' };
+  const zahl = leseZahl(t);
+  if (zahl === null) return { ok: false, fehler: 'Das ist keine Zahl.' };
+  if (zahl <= 0) return { ok: false, fehler: 'Bitte mehr als 0 Portionen eingeben.' };
+  if (zahl > PORTIONEN_MAX) return { ok: false, fehler: `Bitte höchstens ${formatZahl(PORTIONEN_MAX)} Portionen eingeben.` };
+  return { ok: true, portionen: zahl };
+}
+
+/** "1 Portion", "0,5 Portionen", "2 Portionen" */
+export function portionenText(anzahl) {
+  const gerundet = Math.round(anzahl * 100) / 100;
+  const text = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 }).format(gerundet);
+  return `${text} ${gerundet === 1 ? 'Portion' : 'Portionen'}`;
+}
+
+/**
+ * Prüft die Eingaben aus dem Rezept-Formular.
+ *
+ * eingabe: { name, portions, zutaten: [{ foodId, grams }] } – name/portions/grams als Texte aus den Feldern
+ * vorhandene: alle gespeicherten Rezepte (für den Doppelt-Check)
+ * eigeneId: beim Bearbeiten die id des Rezepts selbst, sonst null
+ *
+ * Ergebnis: { ok, fehler, werte? }
+ *   fehler: { name?, portions?, zutatenLeer?, zutaten?: { index: "Text" } }
+ *   werte (nur wenn ok): { name, portions, ingredients: [{ foodId, grams }] } – ohne id
+ */
+export function pruefeRezept(eingabe, vorhandene = [], eigeneId = null) {
+  const fehler = {};
+  const werte = {};
+
+  const name = String(eingabe.name ?? '').trim().replace(/\s+/g, ' ');
+  if (name === '') {
+    fehler.name = 'Bitte einen Namen eingeben.';
+  } else if (vorhandene.some((r) => r.id !== eigeneId && vergleichsName(r.name) === vergleichsName(name))) {
+    fehler.name = 'Es gibt schon ein Rezept mit diesem Namen.';
+  }
+  werte.name = name;
+
+  const p = pruefePortionen(eingabe.portions);
+  if (p.ok) werte.portions = p.portionen;
+  else fehler.portions = p.fehler;
+
+  const zutaten = Array.isArray(eingabe.zutaten) ? eingabe.zutaten : [];
+  if (zutaten.length === 0) fehler.zutatenLeer = 'Bitte mindestens eine Zutat hinzufügen.';
+  const zutatenFehler = {};
+  werte.ingredients = zutaten.map((z, i) => {
+    const g = pruefeGramm(z.grams);
+    if (!g.ok) zutatenFehler[i] = g.fehler;
+    return { foodId: z.foodId, grams: g.ok ? g.gramm : null };
+  });
+  if (Object.keys(zutatenFehler).length > 0) fehler.zutaten = zutatenFehler;
+
+  const ok = Object.keys(fehler).length === 0;
+  return ok ? { ok, fehler, werte } : { ok, fehler };
+}
+
+/**
+ * Tageseintrag für ein Rezept (Anzahl Portionen). Speichert eine KOPIE der Werte.
+ * grams = anteiliges Rohgewicht der Zutaten, portions = eingetragene Portionen.
+ */
+export function neuerRezeptEintrag(recipe, foods, portionen, zeit, id) {
+  const { summe, gramm } = rezeptWerte(recipe, foods);
+  const faktor = portionen / (recipe.portions > 0 ? recipe.portions : 1);
+  const entry = { id, time: zeit, name: recipe.name, grams: gramm * faktor };
+  for (const n of NAEHRWERTE) entry[n] = summe[n] * faktor;
+  entry.portions = portionen;
+  entry.source = { type: 'recipe', id: recipe.id };
+  return entry;
+}
+
+/** Ändert die Portionen eines Rezept-Eintrags. Rechnet anteilig aus der gespeicherten Kopie. */
+export function aenderePortionen(entry, portionen) {
+  const faktor = entry.portions > 0 ? portionen / entry.portions : 0;
+  const neu = { ...entry, portions: portionen, grams: (Number(entry.grams) || 0) * faktor };
+  for (const n of NAEHRWERTE) neu[n] = (Number(entry[n]) || 0) * faktor;
+  return neu;
 }
 
 /** Zuletzt benutzte Menge für ein Lebensmittel, sonst null. */

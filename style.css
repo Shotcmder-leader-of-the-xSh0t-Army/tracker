@@ -627,3 +627,78 @@ p.feldfehler { margin: -4px 0 12px; }
 }
 
 .vorschau.leer .vorschau-wert { color: var(--text-leise); }
+
+/* Drei Schnellknöpfe nebeneinander (½ / 1 / 2 Portionen) */
+.portionen.drei { grid-template-columns: 1fr 1fr 1fr; }
+
+/* ===== Kochen-Tab: Rezepte ===== */
+#rz-liste { margin-top: 0; }
+
+/* Name breit, Portionen schmal */
+.rz-kopf {
+  display: grid;
+  grid-template-columns: 1fr 100px;
+  gap: 0 10px;
+}
+
+/* Eine Zutat im Rezept-Formular: Name, Gramm-Feld, Entfernen-Knopf */
+.rz-zutat {
+  padding: 6px 6px 6px 14px;
+}
+
+.rz-zutat-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rz-zutat-werte {
+  display: block;
+  font-size: 13px;
+  color: var(--text-leise);
+}
+
+.rz-zutat .eingabe {
+  flex: none;
+  width: 84px;
+  min-height: 44px;
+  text-align: right;
+}
+
+.rz-zutat .feldfehler {
+  margin: 0 0 4px;
+  text-align: right;
+}
+
+.rz-zutat-oben {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rz-einheit { color: var(--text-leise); }
+
+.rz-entfernen {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  font: inherit;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--text-leise);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.rz-entfernen:focus-visible {
+  outline: 2px solid var(--akzent);
+  outline-offset: -2px;
+}
+
+.rz-treffer { margin-bottom: 4px; }
+
+#rz-dialog .vorschau { margin-bottom: 8px; }
+#rz-dialog .liste-titel { margin-top: 14px; }
+#rz-dialog .knopfreihe { margin-top: 16px; }

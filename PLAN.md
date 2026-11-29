@@ -213,7 +213,7 @@ Jeder Schritt endet mit einem **Test, den ich selbst machen kann**. Erst wenn de
 
 **Fertig, wenn:** Ich z. B. „Haferflocken 60 g“ eintragen kann, die Summen stimmen und der Eintrag nach Neuladen noch da ist.
 
-### - [ ] Schritt 5: Rezepte
+### - [x] Schritt 5: Rezepte
 - Rezepte anzeigen, anlegen, bearbeiten (Zutaten aus der Lebensmittel-Liste wählen + Gramm)
 - Summe und Werte pro Portion anzeigen
 - Rezepte im Eintragen-Dialog auffindbar, Eintrag nach Portionen

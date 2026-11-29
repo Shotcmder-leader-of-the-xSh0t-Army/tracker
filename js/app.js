@@ -1,10 +1,11 @@
 // Oberfläche der App. Rechnen passiert NICHT hier, sondern in logic.js.
 import {
-  aendereGramm, aktualisiereZuletzt, anzahlText, datumAnzeige, datumsSchluessel, eintraegeSortiert,
-  eintragsId, filtereLebensmittel, formatZahl, grammText, naehrwerteFuer, neueId, neuerEintrag,
-  portionsKnoepfe, pruefeGramm, pruefeLebensmittel, rezepteMitLebensmittel, summeEintraege,
-  tageMitEintrag, tageMitGeaendertemEintrag, tageOhneEintrag, uhrzeit, verschiebeTag, zahlFuerFeld,
-  zuletztGramm, zuletztMitDaten,
+  aendereGramm, aenderePortionen, aktualisiereZuletzt, anzahlText, datumAnzeige, datumsSchluessel,
+  eintraegeSortiert, eintragsId, filtereLebensmittel, formatZahl, grammText, nachName, naehrwerteFuer, neueId,
+  neuerEintrag, neuerRezeptEintrag, portionenText, portionsKnoepfe, pruefeGramm, pruefeLebensmittel,
+  pruefePortionen, pruefeRezept, rezeptWerte, rezepteMitLebensmittel, summeEintraege, tageMitEintrag,
+  tageMitGeaendertemEintrag, tageOhneEintrag, uhrzeit, verschiebeTag, zahlFuerFeld, zuletztGramm,
+  zuletztMitDaten, zuletztPortionen,
 } from './logic.js';
 import { BEREICHE, Arbeitsspeicher, fehlerText, lade, speichere, starte } from './storage.js';
 import { STARTDATEN } from './seed.js';
@@ -238,6 +239,7 @@ function speichereLebensmittel(event) {
   if (speichern('foods', neueListe)) {
     lm.dialog.close();
     zeigeLebensmittel();
+    zeigeRezepte(); // Rezept-Werte ändern sich mit
     zeigeDatenstand();
   } else {
     zeigeFormularMeldung(speicherHinweis);
@@ -347,8 +349,13 @@ function zeile(nameEl, unterText, werte) {
   return knopf;
 }
 
+// Menge eines Eintrags als Text: Rezepte in Portionen, alles andere in Gramm
+function mengeText(entry) {
+  return entry.portions > 0 ? portionenText(entry.portions) : grammText(entry.grams);
+}
+
 function eintragZeile(entry) {
-  const knopf = zeile(el('span', 'lm-name', entry.name), `${entry.time} · ${grammText(entry.grams)}`, entry);
+  const knopf = zeile(el('span', 'lm-name', entry.name), `${entry.time} · ${mengeText(entry)}`, entry);
   knopf.dataset.id = entry.id;
   const li = el('li');
   li.append(knopf);
@@ -439,8 +446,7 @@ const ein = {
   dialog: document.getElementById('eintragen-dialog'),
   sucheTeil: document.getElementById('eintragen-suche-teil'),
   suche: document.getElementById('eintragen-suche'),
-  listentitel: document.getElementById('eintragen-listentitel'),
-  liste: document.getElementById('eintragen-liste'),
+  ergebnis: document.getElementById('eintragen-ergebnis'),
   leer: document.getElementById('eintragen-leer'),
   schliessen: document.getElementById('eintragen-schliessen'),
   mengeTeil: document.getElementById('eintragen-menge-teil'),
@@ -448,19 +454,42 @@ const ein = {
   titel: document.getElementById('menge-titel'),
   pro100: document.getElementById('menge-pro100'),
   portionen: document.getElementById('menge-portionen'),
+  feldname: document.getElementById('menge-feldname'),
   fehler: document.getElementById('menge-fehler'),
   vorschau: document.getElementById('menge-vorschau'),
   meldung: document.getElementById('menge-meldung'),
   abbrechen: document.getElementById('menge-abbrechen'),
 };
-const einGramm = ein.mengeTeil.elements.gramm;
+const einGramm = ein.mengeTeil.elements.gramm; // Feld für Gramm bzw. Portionen
 
 let eintragenTag = null; // in welchen Tag eingetragen wird
-let gewaehlt = null; // ausgewähltes Lebensmittel
+let gewaehlt = null; // Auswahl: { art: 'food', food } oder { art: 'recipe', recipe }
+
+// Schnellknöpfe für Rezepte. Hier ändern, wenn andere Mengen gewünscht sind.
+const PORTIONEN_KNOEPFE = [
+  { text: '½ Portion', wert: 0.5 },
+  { text: '1 Portion', wert: 1 },
+  { text: '2 Portionen', wert: 2 },
+];
+
+// Kurze Zeile mit allen vier Werten, z. B. "222 kcal · 8,1 g Protein · 35,2 g KH · 4,2 g Fett"
+function werteZeile(werte) {
+  return `${formatZahl(werte.kcal)} kcal · ${makroText(werte.protein)} Protein · ` +
+    `${makroText(werte.carbs)} KH · ${makroText(werte.fat)} Fett`;
+}
+
+// Werte eines Rezepts für eine Anzahl Portionen
+function rezeptWerteFuer(recipe, portionen) {
+  const { proPortion } = rezeptWerte(recipe, daten.foods);
+  const werte = {};
+  for (const [n, wert] of Object.entries(proPortion)) werte[n] = wert * portionen;
+  return werte;
+}
 
 function zuletztZeile({ food, grams }) {
   const werte = grams ? naehrwerteFuer(food, grams) : food;
   const knopf = zeile(lebensmittelName(food), grams ? grammText(grams) : 'pro 100 g', werte);
+  knopf.dataset.art = 'food';
   knopf.dataset.id = food.id;
   if (grams) knopf.dataset.gramm = String(grams);
   const li = el('li');
@@ -468,23 +497,48 @@ function zuletztZeile({ food, grams }) {
   return li;
 }
 
+// Rezept in der Auswahl. portionen = null → Werte für 1 Portion, Text "pro Portion"
+function rezeptAuswahlZeile({ recipe, portions }) {
+  const knopf = zeile(el('span', 'lm-name', recipe.name),
+    portions ? portionenText(portions) : 'pro Portion', rezeptWerteFuer(recipe, portions ?? 1));
+  knopf.dataset.art = 'recipe';
+  knopf.dataset.id = recipe.id;
+  if (portions) knopf.dataset.portionen = String(portions);
+  const li = el('li');
+  li.append(knopf);
+  return li;
+}
+
+// Überschrift + Liste. Ohne Zeilen: nichts.
+function gruppe(titel, zeilen) {
+  if (zeilen.length === 0) return [];
+  const liste = el('ul', 'liste');
+  liste.append(...zeilen);
+  return [el('p', 'liste-titel', titel), liste];
+}
+
 function zeigeAuswahl() {
   const sucht = ein.suche.value.trim() !== '';
+  let teile;
   if (!sucht) {
-    const zuletzt = zuletztMitDaten(daten.recent, daten.foods);
-    ein.listentitel.textContent = 'Zuletzt gegessen';
-    ein.listentitel.hidden = zuletzt.length === 0;
-    ein.liste.replaceChildren(...zuletzt.map(zuletztZeile));
-    ein.leer.textContent = 'Tippe oben den Namen eines Lebensmittels ein.';
-    ein.leer.hidden = zuletzt.length > 0;
+    const zuletzt = zuletztMitDaten(daten.recent, daten.foods, daten.recipes);
+    teile = gruppe('Zuletzt gegessen', zuletzt.map((z) => (z.recipe ? rezeptAuswahlZeile(z) : zuletztZeile(z))));
+    ein.leer.textContent = 'Tippe oben den Namen eines Lebensmittels oder Rezepts ein.';
   } else {
-    const treffer = filtereLebensmittel(daten.foods, ein.suche.value);
-    ein.listentitel.textContent = 'Lebensmittel · Werte pro 100 g';
-    ein.listentitel.hidden = treffer.length === 0;
-    ein.liste.replaceChildren(...treffer.map(lebensmittelZeile));
-    ein.leer.textContent = 'Nichts gefunden. Neue Lebensmittel legst du im Tab „Lebensmittel“ an.';
-    ein.leer.hidden = treffer.length > 0;
+    const rezepte = filtereLebensmittel(daten.recipes, ein.suche.value);
+    const foods = filtereLebensmittel(daten.foods, ein.suche.value);
+    teile = [
+      ...gruppe('Rezepte · Werte pro Portion', rezepte.map((recipe) => rezeptAuswahlZeile({ recipe, portions: null }))),
+      ...gruppe('Lebensmittel · Werte pro 100 g', foods.map((food) => {
+        const li = lebensmittelZeile(food);
+        li.firstChild.dataset.art = 'food';
+        return li;
+      })),
+    ];
+    ein.leer.textContent = 'Nichts gefunden. Neue Lebensmittel legst du im Tab „Lebensmittel“ an, Rezepte im Tab „Kochen“.';
   }
+  ein.ergebnis.replaceChildren(...teile);
+  ein.leer.hidden = teile.length > 0;
 }
 
 function zeigeSuchTeil() {
@@ -503,29 +557,42 @@ function oeffneEintragen() {
   ein.dialog.scrollTop = 0;
 }
 
-function aktualisiereMengeVorschau() {
-  const p = pruefeGramm(einGramm.value);
-  fuelleVorschau(ein.vorschau, p.ok && gewaehlt ? naehrwerteFuer(gewaehlt, p.gramm) : null);
+// Prüft das Mengen-Feld je nach Auswahl. Ergebnis: { ok, menge } oder { ok: false, fehler }
+function pruefeMenge(text) {
+  if (gewaehlt?.art === 'recipe') {
+    const p = pruefePortionen(text);
+    return p.ok ? { ok: true, menge: p.portionen } : p;
+  }
+  const p = pruefeGramm(text);
+  return p.ok ? { ok: true, menge: p.gramm } : p;
 }
 
-function waehleLebensmittel(food, gramm) {
-  gewaehlt = food;
-  ein.titel.replaceChildren(lebensmittelName(food));
-  ein.pro100.textContent = `pro 100 g: ${formatZahl(food.kcal)} kcal · ${makroText(food.protein)} Protein · ` +
-    `${makroText(food.carbs)} KH · ${makroText(food.fat)} Fett`;
+function aktualisiereMengeVorschau() {
+  const p = pruefeMenge(einGramm.value);
+  let werte = null;
+  if (p.ok && gewaehlt?.art === 'food') werte = naehrwerteFuer(gewaehlt.food, p.menge);
+  if (p.ok && gewaehlt?.art === 'recipe') werte = rezeptWerteFuer(gewaehlt.recipe, p.menge);
+  fuelleVorschau(ein.vorschau, werte);
+}
 
-  ein.portionen.replaceChildren(...portionsKnoepfe(food).map((p) => {
-    const knopf = el('button', 'knopf knopf-zweit', p.text);
+// Zeigt den Mengen-Teil. knoepfe: [{ text, wert }] für die Schnellknöpfe
+function zeigeMengeTeil({ titelEl, info, feldname, knoepfe, startwert, tastatur }) {
+  ein.titel.replaceChildren(titelEl);
+  ein.pro100.textContent = info;
+  ein.feldname.textContent = feldname;
+  ein.portionen.classList.toggle('drei', knoepfe.length === 3);
+  ein.portionen.replaceChildren(...knoepfe.map((k) => {
+    const knopf = el('button', 'knopf knopf-zweit', k.text);
     knopf.type = 'button';
     knopf.addEventListener('click', () => {
-      einGramm.value = zahlFuerFeld(p.gramm);
+      einGramm.value = zahlFuerFeld(k.wert);
       zeigeGrammFehler(einGramm, ein.fehler, '');
       aktualisiereMengeVorschau();
     });
     return knopf;
   }));
 
-  einGramm.value = gramm ? zahlFuerFeld(gramm) : '';
+  einGramm.value = startwert ? zahlFuerFeld(startwert) : '';
   zeigeGrammFehler(einGramm, ein.fehler, '');
   zeigeMeldung(ein.meldung, '');
   aktualisiereMengeVorschau();
@@ -533,14 +600,42 @@ function waehleLebensmittel(food, gramm) {
   ein.sucheTeil.hidden = true;
   ein.mengeTeil.hidden = false;
   ein.dialog.scrollTop = 0;
-  einGramm.focus(); // Zahlentastatur geht auf
-  einGramm.select(); // vorbefüllte Menge kann direkt überschrieben werden
+  if (tastatur) {
+    einGramm.focus(); // Zahlentastatur geht auf
+    einGramm.select(); // vorbefüllte Menge kann direkt überschrieben werden
+  } else {
+    ein.titel.focus(); // keine Tastatur – "Eintragen" ist direkt sichtbar
+  }
+}
+
+function waehleLebensmittel(food, gramm) {
+  gewaehlt = { art: 'food', food };
+  zeigeMengeTeil({
+    titelEl: lebensmittelName(food),
+    info: `pro 100 g: ${werteZeile(food)}`,
+    feldname: 'Menge in Gramm',
+    knoepfe: portionsKnoepfe(food).map((p) => ({ text: p.text, wert: p.gramm })),
+    startwert: gramm,
+    tastatur: true,
+  });
+}
+
+function waehleRezept(recipe, portionen) {
+  gewaehlt = { art: 'recipe', recipe };
+  zeigeMengeTeil({
+    titelEl: el('span', 'lm-name', recipe.name),
+    info: `pro Portion: ${werteZeile(rezeptWerteFuer(recipe, 1))}`,
+    feldname: 'Anzahl Portionen',
+    knoepfe: PORTIONEN_KNOEPFE,
+    startwert: portionen,
+    tastatur: false, // meist passt die vorbefüllte Menge → direkt "Eintragen" tippen
+  });
 }
 
 function trageEin(event) {
   event.preventDefault();
   if (!gewaehlt) return;
-  const p = pruefeGramm(einGramm.value);
+  const p = pruefeMenge(einGramm.value);
   if (!p.ok) {
     zeigeGrammFehler(einGramm, ein.fehler, p.fehler);
     einGramm.focus();
@@ -549,14 +644,20 @@ function trageEin(event) {
 
   const jetzt = new Date();
   const vorhandeneIds = (daten.days?.[eintragenTag]?.entries ?? []).map((e) => e.id);
-  const entry = neuerEintrag(gewaehlt, p.gramm, uhrzeit(jetzt), eintragsId(jetzt.getTime(), vorhandeneIds));
+  const id = eintragsId(jetzt.getTime(), vorhandeneIds);
+  const entry = gewaehlt.art === 'recipe'
+    ? neuerRezeptEintrag(gewaehlt.recipe, daten.foods, p.menge, uhrzeit(jetzt), id)
+    : neuerEintrag(gewaehlt.food, p.menge, uhrzeit(jetzt), id);
 
   if (!speichern('days', tageMitEintrag(daten.days, eintragenTag, entry))) {
     zeigeMeldung(ein.meldung, speicherHinweis);
     return;
   }
   // Klappt "Zuletzt gegessen" nicht, ist der Eintrag trotzdem gespeichert (Hinweis erscheint oben)
-  speichern('recent', aktualisiereZuletzt(daten.recent, { type: 'food', id: gewaehlt.id, grams: p.gramm }));
+  const zuletzt = gewaehlt.art === 'recipe'
+    ? { type: 'recipe', id: gewaehlt.recipe.id, portions: p.menge }
+    : { type: 'food', id: gewaehlt.food.id, grams: p.menge };
+  speichern('recent', aktualisiereZuletzt(daten.recent, zuletzt));
 
   ein.dialog.close();
   zeigeHeute();
@@ -568,9 +669,16 @@ ein.suche.addEventListener('input', zeigeAuswahl);
 ein.suche.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') ein.suche.blur(); // Tastatur auf dem Handy schließen
 });
-ein.liste.addEventListener('click', (e) => {
+ein.ergebnis.addEventListener('click', (e) => {
   const z = e.target.closest('.lm-zeile');
   if (!z) return;
+  if (z.dataset.art === 'recipe') {
+    const recipe = daten.recipes.find((x) => x.id === z.dataset.id);
+    if (!recipe) return;
+    // Portionen vorbefüllen: zuletzt benutzte Anzahl, sonst 1
+    waehleRezept(recipe, Number(z.dataset.portionen) || zuletztPortionen(daten.recent, recipe.id) || 1);
+    return;
+  }
   const food = daten.foods.find((x) => x.id === z.dataset.id);
   if (!food) return;
   // Menge vorbefüllen: zuletzt benutzte Menge, sonst eine Portion, sonst leer
@@ -593,21 +701,28 @@ const ed = {
   formular: document.getElementById('eintrag-formular'),
   titel: document.getElementById('eintrag-titel'),
   info: document.getElementById('eintrag-info'),
+  feldname: document.getElementById('eintrag-feldname'),
   fehler: document.getElementById('eintrag-fehler'),
   vorschau: document.getElementById('eintrag-vorschau'),
   meldung: document.getElementById('eintrag-meldung'),
   abbrechen: document.getElementById('eintrag-abbrechen'),
   loeschen: document.getElementById('eintrag-loeschen'),
 };
-const edGramm = ed.formular.elements.gramm;
+const edGramm = ed.formular.elements.gramm; // Feld für Gramm bzw. Portionen
 
 let bearbeitet = null; // { tag, entry } – der Eintrag im Dialog
+
+// Rezept-Einträge (mit gespeicherten Portionen) werden in Portionen geändert, alles andere in Gramm
+function inPortionen(entry) {
+  return entry.portions > 0;
+}
 
 function oeffneEintrag(entry) {
   bearbeitet = { tag: angezeigterTag, entry };
   ed.titel.textContent = entry.name;
-  ed.info.textContent = `Eingetragen um ${entry.time} · bisher ${grammText(entry.grams)}`;
-  edGramm.value = zahlFuerFeld(entry.grams);
+  ed.info.textContent = `Eingetragen um ${entry.time} · bisher ${mengeText(entry)}`;
+  ed.feldname.textContent = inPortionen(entry) ? 'Anzahl Portionen' : 'Menge in Gramm';
+  edGramm.value = zahlFuerFeld(inPortionen(entry) ? entry.portions : entry.grams);
   zeigeGrammFehler(edGramm, ed.fehler, '');
   zeigeMeldung(ed.meldung, '');
   aktualisiereEintragVorschau();
@@ -615,22 +730,32 @@ function oeffneEintrag(entry) {
   ed.titel.focus(); // Tastatur erst, wenn man ins Feld tippt
 }
 
-function aktualisiereEintragVorschau() {
+// Prüft das Feld und rechnet den geänderten Eintrag aus. Ergebnis: { ok, neu } oder { ok: false, fehler }
+function geaenderterEintrag() {
+  const entry = bearbeitet.entry;
+  if (inPortionen(entry)) {
+    const p = pruefePortionen(edGramm.value);
+    return p.ok ? { ok: true, neu: aenderePortionen(entry, p.portionen) } : p;
+  }
   const p = pruefeGramm(edGramm.value);
-  fuelleVorschau(ed.vorschau, p.ok && bearbeitet ? aendereGramm(bearbeitet.entry, p.gramm) : null);
+  return p.ok ? { ok: true, neu: aendereGramm(entry, p.gramm) } : p;
+}
+
+function aktualisiereEintragVorschau() {
+  const ergebnis = bearbeitet ? geaenderterEintrag() : { ok: false };
+  fuelleVorschau(ed.vorschau, ergebnis.ok ? ergebnis.neu : null);
 }
 
 function speichereEintrag(event) {
   event.preventDefault();
   if (!bearbeitet) return;
-  const p = pruefeGramm(edGramm.value);
-  if (!p.ok) {
-    zeigeGrammFehler(edGramm, ed.fehler, p.fehler);
+  const ergebnis = geaenderterEintrag();
+  if (!ergebnis.ok) {
+    zeigeGrammFehler(edGramm, ed.fehler, ergebnis.fehler);
     edGramm.focus();
     return;
   }
-  const neu = aendereGramm(bearbeitet.entry, p.gramm);
-  if (speichern('days', tageMitGeaendertemEintrag(daten.days, bearbeitet.tag, neu))) {
+  if (speichern('days', tageMitGeaendertemEintrag(daten.days, bearbeitet.tag, ergebnis.neu))) {
     ed.dialog.close();
     zeigeHeute();
   } else {
@@ -643,7 +768,7 @@ async function loescheEintrag() {
   const { tag, entry } = bearbeitet;
   const antwort = await frage({
     titel: 'Eintrag löschen?',
-    text: `„${entry.name}“ (${grammText(entry.grams)}, ${formatZahl(entry.kcal)} kcal) wird aus diesem Tag gelöscht.`,
+    text: `„${entry.name}“ (${mengeText(entry)}, ${formatZahl(entry.kcal)} kcal) wird aus diesem Tag gelöscht.`,
     knoepfe: [
       { text: 'Abbrechen', wert: 'nein' },
       { text: 'Löschen', wert: 'ja', art: 'gefahr' },
@@ -667,6 +792,285 @@ edGramm.addEventListener('input', () => {
 ed.formular.addEventListener('submit', speichereEintrag);
 ed.abbrechen.addEventListener('click', () => ed.dialog.close());
 ed.loeschen.addEventListener('click', loescheEintrag);
+
+// ===== Kochen-Tab: Rezepte =====
+// (Offene Töpfe und der Topf-Rechner kommen in Schritt 6)
+
+const rz = {
+  neu: document.getElementById('rz-neu'),
+  anzahl: document.getElementById('rz-anzahl'),
+  liste: document.getElementById('rz-liste'),
+  leer: document.getElementById('rz-leer'),
+  dialog: document.getElementById('rz-dialog'),
+  formular: document.getElementById('rz-formular'),
+  titel: document.getElementById('rz-titel'),
+  zutaten: document.getElementById('rz-zutaten'),
+  suche: document.getElementById('rz-suche'),
+  treffer: document.getElementById('rz-treffer'),
+  trefferLeer: document.getElementById('rz-treffer-leer'),
+  summe: document.getElementById('rz-summe'),
+  proPortionTitel: document.getElementById('rz-pro-portion-titel'),
+  proPortion: document.getElementById('rz-pro-portion'),
+  meldung: document.getElementById('rz-meldung'),
+  abbrechen: document.getElementById('rz-abbrechen'),
+  loeschen: document.getElementById('rz-loeschen'),
+};
+
+// So viele Treffer zeigt die Zutaten-Suche höchstens
+const RZ_TREFFER_MAX = 8;
+
+let rzBearbeiteId = null; // id des Rezepts im Formular, null = neues
+let rzZutaten = []; // Zutaten im Formular: [{ foodId, text }] – text = Inhalt des Gramm-Feldes
+
+function rezeptZeile(recipe) {
+  const { proPortion, fehlend } = rezeptWerte(recipe, daten.foods);
+  const teile = [
+    portionenText(recipe.portions),
+    anzahlText((recipe.ingredients ?? []).length, 'Zutat', 'Zutaten'),
+  ];
+  if (fehlend.length > 0) teile.push(`${anzahlText(fehlend.length, 'Zutat fehlt', 'Zutaten fehlen')}`);
+  const knopf = zeile(el('span', 'lm-name', recipe.name), teile.join(' · '), proPortion);
+  knopf.dataset.id = recipe.id;
+  const li = el('li');
+  li.append(knopf);
+  return li;
+}
+
+function zeigeRezepte() {
+  const rezepte = [...daten.recipes].sort(nachName);
+  rz.liste.replaceChildren(...rezepte.map(rezeptZeile));
+  rz.anzahl.textContent = `${anzahlText(rezepte.length, 'Rezept', 'Rezepte')} · Werte pro Portion`;
+  rz.anzahl.hidden = rezepte.length === 0;
+  rz.leer.hidden = rezepte.length > 0;
+}
+
+// Die Zutaten aus dem Formular, die schon eine gültige Grammzahl haben (für die Live-Summe)
+function rzGueltigeZutaten() {
+  const liste = [];
+  for (const z of rzZutaten) {
+    const g = pruefeGramm(z.text);
+    if (g.ok) liste.push({ foodId: z.foodId, grams: g.gramm });
+  }
+  return liste;
+}
+
+function aktualisiereRezeptVorschau() {
+  const p = pruefePortionen(rz.formular.elements.portions.value);
+  const zutaten = rzGueltigeZutaten();
+  const { summe, proPortion } = rezeptWerte({ portions: p.ok ? p.portionen : 1, ingredients: zutaten }, daten.foods);
+  const hatWerte = zutaten.length > 0;
+  fuelleVorschau(rz.summe, hatWerte ? summe : null);
+  fuelleVorschau(rz.proPortion, hatWerte && p.ok ? proPortion : null);
+  rz.proPortionTitel.textContent = p.ok && p.portionen !== 1
+    ? `Pro Portion (Summe ÷ ${formatZahl(p.portionen, p.portionen % 1 ? 1 : 0)})`
+    : 'Pro Portion';
+
+  // kcal neben jeder Zutat
+  rz.zutaten.querySelectorAll('.rz-zutat').forEach((li) => {
+    const z = rzZutaten[Number(li.dataset.index)];
+    const food = daten.foods.find((f) => f.id === z?.foodId);
+    const g = pruefeGramm(z?.text);
+    li.querySelector('.rz-zutat-werte').textContent = food && g.ok
+      ? `${formatZahl(naehrwerteFuer(food, g.gramm).kcal)} kcal`
+      : '';
+  });
+}
+
+function zutatZeile(z, index) {
+  const food = daten.foods.find((f) => f.id === z.foodId);
+  const li = el('li', 'rz-zutat');
+  li.dataset.index = String(index);
+
+  const oben = el('div', 'rz-zutat-oben');
+  const name = el('span', 'rz-zutat-name', food ? food.name : 'Gelöschtes Lebensmittel');
+  name.append(el('span', 'rz-zutat-werte'));
+
+  const feld = el('input', 'eingabe');
+  feld.type = 'text';
+  feld.inputMode = 'decimal';
+  feld.autocomplete = 'off';
+  feld.enterKeyHint = 'done';
+  feld.value = z.text;
+  feld.setAttribute('aria-label', `Gramm ${food ? food.name : ''}`.trim());
+
+  const entfernen = el('button', 'rz-entfernen', '×');
+  entfernen.type = 'button';
+  entfernen.setAttribute('aria-label', `${food ? food.name : 'Zutat'} entfernen`);
+
+  oben.append(name, feld, el('span', 'rz-einheit', 'g'), entfernen);
+  li.append(oben, el('span', 'feldfehler'));
+  return li;
+}
+
+function zeigeZutaten() {
+  rz.zutaten.replaceChildren(...rzZutaten.map(zutatZeile));
+  aktualisiereRezeptVorschau();
+}
+
+function zeigeZutatenTreffer() {
+  const sucht = rz.suche.value.trim() !== '';
+  const treffer = sucht ? filtereLebensmittel(daten.foods, rz.suche.value).slice(0, RZ_TREFFER_MAX) : [];
+  rz.treffer.replaceChildren(...treffer.map(lebensmittelZeile));
+  rz.trefferLeer.hidden = !sucht || treffer.length > 0;
+}
+
+// Zeigt Fehler aus pruefeRezept an (leeres Objekt = alle Fehler weg)
+function zeigeRezeptFehler(fehler) {
+  rz.formular.querySelectorAll('[data-fehler-fuer]').forEach((e) => {
+    e.textContent = fehler[e.dataset.fehlerFuer] ?? '';
+  });
+  for (const feld of ['name', 'portions']) {
+    const eingabe = rz.formular.elements[feld];
+    if (fehler[feld]) eingabe.setAttribute('aria-invalid', 'true');
+    else eingabe.removeAttribute('aria-invalid');
+  }
+  rz.zutaten.querySelectorAll('.rz-zutat').forEach((li) => {
+    const text = fehler.zutaten?.[li.dataset.index] ?? '';
+    li.querySelector('.feldfehler').textContent = text;
+    const feld = li.querySelector('input');
+    if (text) feld.setAttribute('aria-invalid', 'true');
+    else feld.removeAttribute('aria-invalid');
+  });
+}
+
+function oeffneRezept(recipe) {
+  rzBearbeiteId = recipe ? recipe.id : null;
+  const f = rz.formular.elements;
+  rz.titel.textContent = recipe ? 'Rezept bearbeiten' : 'Neues Rezept';
+  f.name.value = recipe?.name ?? '';
+  f.portions.value = zahlFuerFeld(recipe?.portions ?? 1);
+  rzZutaten = (recipe?.ingredients ?? []).map((z) => ({ foodId: z.foodId, text: zahlFuerFeld(z.grams) }));
+  rz.suche.value = '';
+  zeigeZutatenTreffer();
+  zeigeZutaten();
+  zeigeRezeptFehler({});
+  zeigeMeldung(rz.meldung, '');
+  rz.loeschen.hidden = !recipe;
+
+  rz.dialog.showModal();
+  rz.dialog.scrollTop = 0;
+  if (recipe) rz.titel.focus(); // beim Bearbeiten keine Tastatur aufklappen
+  else f.name.focus();
+}
+
+function fuegeZutatHinzu(food) {
+  let index = rzZutaten.findIndex((z) => z.foodId === food.id);
+  if (index === -1) {
+    rzZutaten.push({ foodId: food.id, text: '' });
+    index = rzZutaten.length - 1;
+    zeigeZutaten();
+  }
+  rz.suche.value = '';
+  zeigeZutatenTreffer();
+  rz.formular.querySelector('[data-fehler-fuer="zutatenLeer"]').textContent = '';
+  // Gramm-Feld der Zutat aktivieren (Zahlentastatur geht auf)
+  const feld = rz.zutaten.querySelector(`.rz-zutat[data-index="${index}"] input`);
+  feld.focus();
+  feld.select();
+}
+
+function speichereRezept(event) {
+  event.preventDefault();
+  const f = rz.formular.elements;
+  const eingabe = {
+    name: f.name.value,
+    portions: f.portions.value,
+    zutaten: rzZutaten.map((z) => ({ foodId: z.foodId, grams: z.text })),
+  };
+  const ergebnis = pruefeRezept(eingabe, daten.recipes, rzBearbeiteId);
+  zeigeRezeptFehler(ergebnis.fehler);
+  if (!ergebnis.ok) {
+    zeigeMeldung(rz.meldung, '');
+    if (ergebnis.fehler.name) f.name.focus();
+    else if (ergebnis.fehler.portions) f.portions.focus();
+    else if (ergebnis.fehler.zutatenLeer) rz.suche.focus();
+    else {
+      const erster = Math.min(...Object.keys(ergebnis.fehler.zutaten ?? {}).map(Number));
+      rz.zutaten.querySelector(`.rz-zutat[data-index="${erster}"] input`)?.focus();
+    }
+    return;
+  }
+
+  const neueListe = rzBearbeiteId
+    ? daten.recipes.map((r) => (r.id === rzBearbeiteId ? { ...r, ...ergebnis.werte } : r))
+    : [...daten.recipes, { id: neueId(ergebnis.werte.name, daten.recipes.map((r) => r.id), 'rezept'), ...ergebnis.werte }];
+
+  if (speichern('recipes', neueListe)) {
+    rz.dialog.close();
+    zeigeRezepte();
+    zeigeDatenstand();
+  } else {
+    zeigeMeldung(rz.meldung, speicherHinweis);
+  }
+}
+
+async function loescheRezept() {
+  const recipe = daten.recipes.find((r) => r.id === rzBearbeiteId);
+  if (!recipe) return;
+  const antwort = await frage({
+    titel: 'Rezept löschen?',
+    text: `„${recipe.name}“ wird gelöscht. Schon eingetragene Tage bleiben unverändert.`,
+    knoepfe: [
+      { text: 'Abbrechen', wert: 'nein' },
+      { text: 'Löschen', wert: 'ja', art: 'gefahr' },
+    ],
+  });
+  if (antwort !== 'ja') return;
+
+  if (speichern('recipes', daten.recipes.filter((r) => r.id !== recipe.id))) {
+    rz.dialog.close();
+    zeigeRezepte();
+    zeigeDatenstand();
+  } else {
+    zeigeMeldung(rz.meldung, speicherHinweis);
+  }
+}
+
+rz.neu.addEventListener('click', () => oeffneRezept(null));
+rz.liste.addEventListener('click', (e) => {
+  const z = e.target.closest('.lm-zeile');
+  if (!z) return;
+  const recipe = daten.recipes.find((r) => r.id === z.dataset.id);
+  if (recipe) oeffneRezept(recipe);
+});
+rz.suche.addEventListener('input', zeigeZutatenTreffer);
+rz.treffer.addEventListener('click', (e) => {
+  const z = e.target.closest('.lm-zeile');
+  if (!z) return;
+  const food = daten.foods.find((x) => x.id === z.dataset.id);
+  if (food) fuegeZutatHinzu(food);
+});
+rz.zutaten.addEventListener('input', (e) => {
+  const li = e.target.closest('.rz-zutat');
+  if (!li) return;
+  rzZutaten[Number(li.dataset.index)].text = e.target.value;
+  li.querySelector('.feldfehler').textContent = '';
+  e.target.removeAttribute('aria-invalid');
+  aktualisiereRezeptVorschau();
+});
+rz.zutaten.addEventListener('click', (e) => {
+  const knopf = e.target.closest('.rz-entfernen');
+  if (!knopf) return;
+  rzZutaten.splice(Number(knopf.closest('.rz-zutat').dataset.index), 1);
+  zeigeZutaten();
+});
+rz.formular.addEventListener('input', (e) => {
+  // Fehler bei Name/Portionen verschwindet, sobald man darin tippt
+  if (!['name', 'portions'].includes(e.target.name)) return;
+  rz.formular.querySelector(`[data-fehler-fuer="${e.target.name}"]`).textContent = '';
+  e.target.removeAttribute('aria-invalid');
+  if (e.target.name === 'portions') aktualisiereRezeptVorschau();
+});
+rz.formular.addEventListener('keydown', (e) => {
+  // Enter in Suche oder Gramm-Feld: nur Tastatur schließen, nicht gleich speichern
+  if (e.key === 'Enter' && (e.target === rz.suche || e.target.closest('.rz-zutat'))) {
+    e.preventDefault();
+    e.target.blur();
+  }
+});
+rz.formular.addEventListener('submit', speichereRezept);
+rz.abbrechen.addEventListener('click', () => rz.dialog.close());
+rz.loeschen.addEventListener('click', loescheRezept);
 
 // ===== Tabs =====
 
@@ -708,4 +1112,5 @@ zeigeSeite();
 zeigeHinweise();
 zeigeDatenstand();
 zeigeLebensmittel();
+zeigeRezepte();
 zeigeHeute();
