@@ -257,7 +257,7 @@ Jeder Schritt endet mit einem **Test, den ich selbst machen kann**. Erst wenn de
 
 **Fertig, wenn:** Eine von Claude erstellte Produktdatei ohne Nacharbeit importiert wird und eine absichtlich kaputte Zeile sauber als Fehler angezeigt wird.
 
-### - [ ] Schritt 11: Aufs Handy bringen (PWA)
+### - [x] Schritt 11: Aufs Handy bringen (PWA)
 - `manifest.json` (Name „Tracker“, Icon, Farben, Startseite)
 - Service Worker, damit die App auch offline startet
 - Einfaches App-Icon erstellen
