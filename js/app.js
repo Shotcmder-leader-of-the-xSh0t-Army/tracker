@@ -2278,3 +2278,9 @@ zeigeRezepte();
 zeigeZiele();
 zeigeToepfe();
 zeigeHeute();
+
+// Offline-Helfer (sw.js) anmelden, damit die App auch ohne Internet startet.
+// Klappt das nicht (alter Browser o. Ä.), läuft die App ganz normal weiter.
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
