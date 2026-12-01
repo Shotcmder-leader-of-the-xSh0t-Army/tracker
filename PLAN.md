@@ -60,7 +60,8 @@ food = {
   name: "Haferflocken",
   kcal: 370, protein: 13.5, carbs: 58.7, fat: 7,   // pro 100 g
   unit: { name: "Riegel", grams: 55 } | null,       // optionale Portion
-  note: "ca." | "Etikett"                            // Herkunft der Werte
+  note: "ca." | "Etikett" | "Open Food Facts",       // Herkunft der Werte
+  barcode: "4006040000000" | null                    // optional, ab Schritt 12 (Scanner)
 }
 
 // Rezept = Zutatenliste mit Standardmengen
@@ -265,7 +266,22 @@ Jeder Schritt endet mit einem **Test, den ich selbst machen kann**. Erst wenn de
 
 **Fertig, wenn:** Die App als Icon auf meinem Handy liegt und ohne Internet startet.
 
-### - [ ] Schritt 12: Komfort (optional, erst nach einer Woche Nutzung)
+### - [ ] Schritt 12: Barcode-Scanner mit Open Food Facts
+- Button **„Scannen“** im Lebensmittel-Tab und im Eintragen-Dialog. Die Kamera öffnet sich, der Barcode wird erkannt
+  - Zuerst die im Browser eingebaute Barcode-Erkennung nutzen (`BarcodeDetector`). Kann das Handy sie nicht: **mich fragen**, bevor eine Bibliothek eingebunden wird
+  - Zusätzlich immer ein Feld, um den Barcode **per Hand einzutippen**
+- Barcode ist schon bei einem meiner Produkte gespeichert → direkt dieses Produkt öffnen (im Eintragen-Dialog sofort zur Gramm-Eingabe)
+- Sonst bei **Open Food Facts** nachschlagen: `https://world.openfoodfacts.org/api/v2/product/<barcode>.json` – Name, Marke, kcal, Protein, KH und Fett pro 100 g übernehmen
+- **Vorschau-Dialog** mit allen Werten zum Prüfen und Ändern, bevor gespeichert wird. Fehlende Werte deutlich markieren, damit ich sie vom Etikett abtippe. Quelle wird „Open Food Facts“
+- Nicht gefunden oder kein Internet → verständliche Meldung, danach leeres Formular mit dem Barcode schon eingetragen
+- Datenmodell: Lebensmittel bekommen ein optionales Feld `barcode` (Abschnitt 3). Dafür `tracker.version` erhöhen und eine **Migration** nach den Regeln in CLAUDE.md (mit Test)
+- Import-Format `tracker-produkte v1`: optionale Spalte **„Barcode“** ergänzen (Abschnitt 9.2). Unbekannte Spalten werden grundsätzlich ignoriert, damit ältere Dateien gültig bleiben
+- „Hinweis für Claude“ im Export (Abschnitt 9.1) um die Spalte „Barcode“ ergänzen, damit Claude die Barcodes gleich mitliefert. Das Format bleibt `tracker-export v1` (nur der Hinweistext ändert sich)
+- Die Umwandlung der Open-Food-Facts-Antwort in ein Produkt gehört in `logic.js` und bekommt Tests mit Beispielantworten (vollständig, Werte fehlen, Produkt nicht gefunden)
+
+**Fertig, wenn:** Ich auf dem Handy einen Proteinriegel scanne, die Werte in der Vorschau sehe, speichere, und beim zweiten Scannen sofort bei der Gramm-Eingabe lande.
+
+### - [ ] Schritt 13: Komfort (optional, erst nach einer Woche Nutzung)
 - „Gestern wiederholen“: einzelne Einträge von gestern mit einem Tap übernehmen
 - Wochenübersicht: Durchschnitt kcal und Protein der letzten 7 Tage
 - Mahlzeiten-Gruppen (Frühstück, Mittag, Abend, Snacks) – nur wenn ich das dann noch will
@@ -363,7 +379,7 @@ Alle Werte pro 100 g. **„Etikett“** = von der Packung bzw. dem Händler übe
 ---
 
 ## 8. Was die App ausdrücklich NICHT haben soll
-- Keine Werbung, kein Tracking, keine externen Dienste
+- Keine Werbung, kein Tracking, keine externen Dienste – **einzige Ausnahme:** Open Food Facts beim Barcode-Scannen (Schritt 12). Nur auf Knopfdruck, gesendet wird nur der Barcode
 - Kein Onboarding und keine Fragen beim Start
 - Keine Lob- oder Motivationsmeldungen, keine Pop-ups, die man wegklicken muss
 - Keine Warnungen oder Bewertungen, wenn ich über einem Ziel liege
@@ -418,8 +434,9 @@ Haferflocken, Tofu natur, vly Erbsendrink High Protein, …
 ## Hinweis für Claude
 Wenn du mir neue Produkte für die App vorschlägst, liefere sie als Datei im Format
 „tracker-produkte v1“ (Markdown-Tabelle, Werte pro 100 g):
-| Name | kcal | Protein | KH | Fett | Portion | Portion g | Quelle |
-Quelle ist „Etikett“ oder „ca.“. Prüfe die Liste „Meine Produkte“, um Doppelte zu vermeiden.
+| Name | kcal | Protein | KH | Fett | Portion | Portion g | Quelle | Barcode |
+Quelle ist „Etikett“ oder „ca.“. Barcode (EAN, nur Ziffern) eintragen, wenn bekannt, sonst leer lassen.
+Prüfe die Liste „Meine Produkte“, um Doppelte zu vermeiden.
 ````
 
 Regeln:
@@ -434,16 +451,17 @@ Regeln:
 # Neue Produkte
 <!-- tracker-produkte v1 -->
 
-| Name | kcal | Protein | KH | Fett | Portion | Portion g | Quelle |
-|---|---:|---:|---:|---:|---|---:|---|
-| Taifun Tofu Natur | 133 | 14,6 | 1,2 | 8 | | | Etikett |
-| Vetain Crispy Riegel Peanut | 410 | 22 | 28 | 22 | Riegel | 55 | Etikett |
+| Name | kcal | Protein | KH | Fett | Portion | Portion g | Quelle | Barcode |
+|---|---:|---:|---:|---:|---|---:|---|---|
+| Taifun Tofu Natur | 133 | 14,6 | 1,2 | 8 | | | Etikett | |
+| Vetain Crispy Riegel Peanut | 410 | 22 | 28 | 22 | Riegel | 55 | Etikett | |
 ````
 
 Parser-Regeln:
 - Die **erste Tabelle**, deren Kopfzeile mindestens `Name` und `kcal` enthält, wird gelesen. Alles andere in der Datei (Text, Erklärungen, Überschriften) wird ignoriert
 - Spalten werden über die **Kopfzeile** erkannt (Reihenfolge egal, Groß-/Kleinschreibung egal, „Kohlenhydrate“ = „KH“, „Eiweiß“ = „Protein“)
-- Pflicht: Name, kcal, Protein, KH, Fett. Optional: Portion + Portion g (nur beide zusammen), Quelle (Standard „ca.“)
+- Pflicht: Name, kcal, Protein, KH, Fett. Optional: Portion + Portion g (nur beide zusammen), Quelle (Standard „ca.“), Barcode (ab Schritt 12; leer = kein Barcode)
+- **Unbekannte Spalten werden grundsätzlich ignoriert** – so bleiben ältere Dateien (ohne Barcode-Spalte) und Dateien mit zusätzlichen Spalten gültig
 - Zahlen mit Komma oder Punkt, Tausenderpunkt bei kcal erlaubt („1.234“ nur wenn > 950 unplausibel → Fehler)
 - Plausibilität: kcal 0–950, Makros je 0–100, Protein+KH+Fett ≤ 100. Weicht kcal mehr als 25 % von 4·P + 4·KH + 9·F ab → **Warnung** (kein Fehler, Ballaststoffe/Zuckeralkohole können das erklären)
 - Gleicher Name wie ein vorhandenes Produkt (ohne Groß-/Kleinschreibung) → Status „ersetzt vorhandenes“, alte Werte in der Vorschau anzeigen
