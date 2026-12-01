@@ -35,7 +35,7 @@ test('Beispiel aus PLAN.md 9.2: zwei neue Produkte mit richtigen Werten', () => 
   assert.equal(tofu.status, 'neu');
   assert.equal(tofu.grund, '');
   assert.equal(tofu.warnung, '');
-  assert.deepEqual(tofu.werte, { name: 'Taifun Tofu Natur', kcal: 133, protein: 14.6, carbs: 1.2, fat: 8, unit: null, note: 'Etikett' });
+  assert.deepEqual(tofu.werte, { name: 'Taifun Tofu Natur', kcal: 133, protein: 14.6, carbs: 1.2, fat: 8, unit: null, note: 'Etikett', barcode: null });
   assert.equal(riegel.status, 'neu');
   assert.deepEqual(riegel.werte.unit, { name: 'Riegel', grams: 55 });
   assert.equal(riegel.werte.note, 'Etikett');
@@ -72,7 +72,7 @@ test('Spalten in anderer Reihenfolge, andere Schreibweisen und Einheiten in der 
 | 8 | 14,6 | 1,2 | Taifun Tofu Natur | 133 | etikett |`;
   const e = leseProdukte(text);
   assert.equal(e.ok, true);
-  assert.deepEqual(e.zeilen[0].werte, { name: 'Taifun Tofu Natur', kcal: 133, protein: 14.6, carbs: 1.2, fat: 8, unit: null, note: 'Etikett' });
+  assert.deepEqual(e.zeilen[0].werte, { name: 'Taifun Tofu Natur', kcal: 133, protein: 14.6, carbs: 1.2, fat: 8, unit: null, note: 'Etikett', barcode: null });
 });
 
 test('Fehlende optionale Spalten: keine Portion, Quelle „ca.“', () => {
@@ -175,7 +175,7 @@ test('Gleicher Name wie ein vorhandenes Produkt (andere Schreibweise) → „ers
   const z = e.zeilen[0];
   assert.equal(z.status, 'ersetzt');
   assert.equal(z.altId, 'tofu-natur');
-  assert.deepEqual(z.alt, { kcal: 140, protein: 15, carbs: 1.5, fat: 8.5, unit: null, note: 'ca.' });
+  assert.deepEqual(z.alt, { kcal: 140, protein: 15, carbs: 1.5, fat: 8.5, unit: null, note: 'ca.', barcode: null });
   assert.equal(importZusammenfassung(e.zeilen), '1 Zeile: 1 ersetzt');
 });
 
@@ -230,8 +230,8 @@ test('uebernehmeProdukte: neue bekommen eine Kennung, ersetzte behalten Kennung,
   assert.equal(r.neu, 1);
   assert.equal(r.ersetzt, 1);
   assert.equal(r.foods.length, 3);
-  assert.deepEqual(r.foods[1], { id: 'banane', name: 'Banane', kcal: 89, protein: 1.1, carbs: 20, fat: 0.3, unit: { name: 'Stück', grams: 120 }, note: 'Etikett' });
-  assert.deepEqual(r.foods[2], { id: 'taifun-tofu-natur', name: 'Taifun Tofu Natur', kcal: 133, protein: 14.6, carbs: 1.2, fat: 8, unit: null, note: 'Etikett' });
+  assert.deepEqual(r.foods[1], { id: 'banane', name: 'Banane', kcal: 89, protein: 1.1, carbs: 20, fat: 0.3, unit: { name: 'Stück', grams: 120 }, note: 'Etikett', barcode: null });
+  assert.deepEqual(r.foods[2], { id: 'taifun-tofu-natur', name: 'Taifun Tofu Natur', kcal: 133, protein: 14.6, carbs: 1.2, fat: 8, unit: null, note: 'Etikett', barcode: null });
   // Originalliste bleibt unverändert
   assert.deepEqual(VORHANDEN, original);
 });

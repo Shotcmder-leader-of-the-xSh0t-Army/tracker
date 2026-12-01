@@ -222,8 +222,9 @@ test('Export: Hinweis für Claude steht immer am Ende (mit und ohne Einzelne Tag
     '## Hinweis für Claude',
     'Wenn du mir neue Produkte für die App vorschlägst, liefere sie als Datei im Format',
     '„tracker-produkte v1“ (Markdown-Tabelle, Werte pro 100 g):',
-    '| Name | kcal | Protein | KH | Fett | Portion | Portion g | Quelle |',
-    'Quelle ist „Etikett“ oder „ca.“. Prüfe die Liste „Meine Produkte“, um Doppelte zu vermeiden.',
+    '| Name | kcal | Protein | KH | Fett | Portion | Portion g | Quelle | Barcode |',
+    'Quelle ist „Etikett“ oder „ca.“. Barcode (EAN, nur Ziffern) eintragen, wenn bekannt, sonst leer lassen.',
+    'Prüfe die Liste „Meine Produkte“, um Doppelte zu vermeiden.',
     '',
   ].join('\n');
   for (const mit of [true, false]) {

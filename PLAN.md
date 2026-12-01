@@ -266,7 +266,7 @@ Jeder Schritt endet mit einem **Test, den ich selbst machen kann**. Erst wenn de
 
 **Fertig, wenn:** Die App als Icon auf meinem Handy liegt und ohne Internet startet.
 
-### - [ ] Schritt 12: Barcode-Scanner mit Open Food Facts
+### - [x] Schritt 12: Barcode-Scanner mit Open Food Facts
 - Button **„Scannen“** im Lebensmittel-Tab und im Eintragen-Dialog. Die Kamera öffnet sich, der Barcode wird erkannt
   - Zuerst die im Browser eingebaute Barcode-Erkennung nutzen (`BarcodeDetector`). Kann das Handy sie nicht: **mich fragen**, bevor eine Bibliothek eingebunden wird
   - Zusätzlich immer ein Feld, um den Barcode **per Hand einzutippen**

@@ -19,11 +19,23 @@ export const VERSION_SCHLUESSEL = 'tracker.version';
 
 // Aktuelle Version des Datenformats. Ändert sich das Format:
 // Zahl erhöhen UND unten in MIGRATIONEN eine Umwandlung ergänzen (mit Test!).
-export const AKTUELLE_VERSION = 1;
+export const AKTUELLE_VERSION = 2;
 
 // Umwandlungen alter Daten. Schlüssel = alte Version, Funktion wandelt in Version + 1 um.
-// Beispiel: 1: (speicher) => { ...Daten von Version 1 auf 2 umbauen... }
-export const MIGRATIONEN = {};
+export const MIGRATIONEN = {
+  // 1 → 2 (Schritt 12): Jedes Lebensmittel bekommt das Feld "barcode" (leer = null).
+  // Alles andere bleibt genau so, wie es war.
+  1: (speicher) => {
+    const geladen = lade(speicher, 'foods');
+    if (!geladen.ok || !Array.isArray(geladen.wert)) return; // nichts anfassen
+    speichere(speicher, 'foods', migriereLebensmittelV2(geladen.wert));
+  },
+};
+
+/** Ergänzt barcode: null bei allen Lebensmitteln ohne Barcode (Version 1 → 2). */
+export function migriereLebensmittelV2(foods) {
+  return foods.map((f) => (f && typeof f === 'object' && !('barcode' in f) ? { ...f, barcode: null } : f));
+}
 
 // Namen der Bereiche für Meldungen
 const BEREICH_NAMEN = {

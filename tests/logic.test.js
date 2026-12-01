@@ -179,7 +179,7 @@ test('pruefeLebensmittel: gültige Eingabe ergibt fertige Werte', () => {
   const r = pruefeLebensmittel(eingabe(), STARTLEBENSMITTEL);
   assert.equal(r.ok, true);
   assert.deepEqual(r.werte, {
-    name: 'Taifun Tofu Natur', kcal: 133, protein: 14.6, carbs: 1.2, fat: 8, unit: null, note: 'Etikett',
+    name: 'Taifun Tofu Natur', kcal: 133, protein: 14.6, carbs: 1.2, fat: 8, unit: null, barcode: null, note: 'Etikett',
   });
 });
 
@@ -264,7 +264,7 @@ test('pruefeLebensmittel: alle Startdaten bestehen die Prüfung', () => {
     }, STARTLEBENSMITTEL, f.id);
     assert.equal(r.ok, true, `${f.name}: ${JSON.stringify(r.fehler)}`);
     assert.deepEqual({ ...r.werte }, {
-      name: f.name, kcal: f.kcal, protein: f.protein, carbs: f.carbs, fat: f.fat, unit: f.unit, note: f.note,
+      name: f.name, kcal: f.kcal, protein: f.protein, carbs: f.carbs, fat: f.fat, unit: f.unit, barcode: null, note: f.note,
     });
   }
 });

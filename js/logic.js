@@ -127,13 +127,14 @@ function vergleichsName(text) {
 /**
  * Prüft die Eingaben aus dem Lebensmittel-Formular.
  *
- * eingabe: { name, kcal, protein, carbs, fat, unitName, unitGrams, packung }
- *          (alles Texte aus den Feldern, packung = true/false)
+ * eingabe: { name, kcal, protein, carbs, fat, unitName, unitGrams, barcode, packung, quelle }
+ *          (alles Texte aus den Feldern, packung = true/false,
+ *           quelle = bisherige Quelle, z. B. "Open Food Facts" – bleibt, solange packung aus ist)
  * vorhandene: alle gespeicherten Lebensmittel (für den Doppelt-Check)
  * eigeneId: beim Bearbeiten die id des Lebensmittels selbst, sonst null
  *
  * Ergebnis: { ok, fehler: { feldname: "Text" }, werte? }
- * werte (nur wenn ok): { name, kcal, protein, carbs, fat, unit, note } – ohne id
+ * werte (nur wenn ok): { name, kcal, protein, carbs, fat, unit, barcode, note } – ohne id
  */
 export function pruefeLebensmittel(eingabe, vorhandene = [], eigeneId = null) {
   const fehler = {};
@@ -182,11 +183,146 @@ export function pruefeLebensmittel(eingabe, vorhandene = [], eigeneId = null) {
     if (!fehler.unitName && !fehler.unitGrams) werte.unit = { name: unitName, grams: gramm };
   }
 
-  // Herkunft der Werte: von der Packung oder geschätzt
-  werte.note = eingabe.packung ? 'Etikett' : 'ca.';
+  // Barcode (optional). Darf nicht schon zu einem anderen Lebensmittel gehören.
+  const bc = pruefeBarcode(eingabe.barcode);
+  if (!bc.ok) {
+    fehler.barcode = bc.fehler;
+  } else {
+    const anderes = bc.barcode
+      ? vorhandene.find((f) => f.id !== eigeneId && gleicherBarcode(f.barcode, bc.barcode))
+      : null;
+    if (anderes) fehler.barcode = `Dieser Barcode gehört schon zu „${anderes.name}“.`;
+    else werte.barcode = bc.barcode;
+  }
+
+  // Herkunft der Werte: von der Packung, von Open Food Facts oder geschätzt
+  if (eingabe.packung) werte.note = 'Etikett';
+  else if (eingabe.quelle === QUELLE_OFF) werte.note = QUELLE_OFF;
+  else werte.note = 'ca.';
 
   const ok = Object.keys(fehler).length === 0;
   return ok ? { ok, fehler, werte } : { ok, fehler };
+}
+
+// ===== Barcode und Open Food Facts (Schritt 12) =====
+
+// So heißt die Quelle bei Werten aus Open Food Facts (food.note)
+export const QUELLE_OFF = 'Open Food Facts';
+
+// Erlaubte Länge eines Barcodes: EAN-8 bis GTIN-14
+export const BARCODE_LAENGE = { min: 8, max: 14 };
+
+/** Nur die Ziffern eines Barcodes ("4 006040-000000" → "4006040000000"). */
+export function bereinigeBarcode(text) {
+  return String(text ?? '').replace(/[\s\-.]/g, '');
+}
+
+/**
+ * Prüft einen Barcode aus einem Eingabefeld.
+ * Leer ist erlaubt (= kein Barcode). Ergebnis: { ok, barcode: "…" | null } oder { ok: false, fehler }.
+ */
+export function pruefeBarcode(text) {
+  const code = bereinigeBarcode(text);
+  if (code === '') return { ok: true, barcode: null };
+  if (!/^\d+$/.test(code)) return { ok: false, fehler: 'Ein Barcode besteht nur aus Ziffern.' };
+  if (code.length < BARCODE_LAENGE.min || code.length > BARCODE_LAENGE.max) {
+    return { ok: false, fehler: `Ein Barcode hat ${BARCODE_LAENGE.min} bis ${BARCODE_LAENGE.max} Ziffern (diese Nummer hat ${code.length}).` };
+  }
+  return { ok: true, barcode: code };
+}
+
+/**
+ * Gleicher Barcode? Führende Nullen zählen nicht – manche Scanner liefern
+ * dieselbe Nummer mal 12-, mal 13-stellig mit "0" vorne.
+ */
+export function gleicherBarcode(a, b) {
+  const ohneNullen = (x) => bereinigeBarcode(x).replace(/^0+/, '');
+  const x = ohneNullen(a);
+  return x !== '' && x === ohneNullen(b);
+}
+
+/** Lebensmittel mit diesem Barcode oder null. */
+export function findeNachBarcode(foods, code) {
+  return (foods ?? []).find((f) => gleicherBarcode(f.barcode, code)) ?? null;
+}
+
+/**
+ * Adresse für die Abfrage bei Open Food Facts. Gesendet wird nur der Barcode;
+ * "fields" sorgt dafür, dass nur die nötigen Angaben zurückkommen.
+ */
+export function offUrl(barcode) {
+  const felder = 'product_name,product_name_de,brands,nutriments,serving_quantity';
+  return `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(bereinigeBarcode(barcode))}.json?fields=${felder}`;
+}
+
+// Zahl aus einer Open-Food-Facts-Angabe (Zahl oder Text), sonst null
+function offZahl(wert) {
+  if (wert === null || wert === undefined || wert === '') return null;
+  const zahl = typeof wert === 'number' ? wert : Number(String(wert).replace(',', '.'));
+  return Number.isFinite(zahl) && zahl >= 0 ? zahl : null;
+}
+
+function rundeAuf(zahl, stellen) {
+  const f = 10 ** stellen;
+  return Math.round(zahl * f) / f;
+}
+
+/**
+ * Macht aus der Antwort von Open Food Facts die Werte für ein neues Lebensmittel.
+ *
+ * antwort: das JSON von https://world.openfoodfacts.org/api/v2/product/<barcode>.json
+ * Ergebnis: { gefunden: false }
+ *        oder { gefunden: true, werte: { name, kcal, protein, carbs, fat, unit, barcode },
+ *               fehlend: ['name', 'kcal', 'protein', 'carbs', 'fat'] (nur die fehlenden) }
+ * Fehlende Werte sind null – die muss man vom Etikett abtippen.
+ */
+export function produktAusOpenFoodFacts(antwort, barcode) {
+  const produkt = antwort?.product;
+  if (!antwort || antwort.status !== 1 || !produkt || typeof produkt !== 'object') {
+    return { gefunden: false };
+  }
+  const n = produkt.nutriments ?? {};
+  const fehlend = [];
+
+  // Name: deutscher Name bevorzugt, Marke vorne dran (wenn sie nicht schon drinsteht)
+  const text = (x) => (typeof x === 'string' ? x.trim().replace(/\s+/g, ' ') : '');
+  const produktName = text(produkt.product_name_de) || text(produkt.product_name);
+  const marke = text(String(produkt.brands ?? '').split(',')[0]);
+  let name = produktName;
+  if (produktName && marke && !vergleichsName(produktName).includes(vergleichsName(marke))) {
+    name = `${marke} ${produktName}`;
+  }
+  name = name.slice(0, 100).trim();
+  if (name === '') fehlend.push('name');
+
+  // kcal: direkt, sonst aus Kilojoule umrechnen
+  let kcal = offZahl(n['energy-kcal_100g']);
+  if (kcal === null) {
+    const kj = offZahl(n['energy-kj_100g']) ?? offZahl(n.energy_100g);
+    if (kj !== null) kcal = kj / 4.184;
+  }
+  kcal = kcal === null ? null : Math.round(kcal);
+  if (kcal === null) fehlend.push('kcal');
+
+  const makro = (feld, schluessel) => {
+    const z = offZahl(n[schluessel]);
+    if (z === null) fehlend.push(feld);
+    return z === null ? null : rundeAuf(z, 1);
+  };
+  const protein = makro('protein', 'proteins_100g');
+  const carbs = makro('carbs', 'carbohydrates_100g');
+  const fat = makro('fat', 'fat_100g');
+
+  // Portion, falls Open Food Facts eine kennt (Name ist im Formular änderbar, z. B. "Riegel")
+  const portionGramm = offZahl(produkt.serving_quantity);
+  const unit = portionGramm && portionGramm > 0 && portionGramm <= GRAMM_MAX
+    ? { name: 'Portion', grams: rundeAuf(portionGramm, 1) } : null;
+
+  return {
+    gefunden: true,
+    werte: { name, kcal, protein, carbs, fat, unit, barcode: bereinigeBarcode(barcode) },
+    fehlend,
+  };
 }
 
 // ===== Nährwerte und Tageseinträge =====
@@ -1247,8 +1383,9 @@ export function erstelleExport(daten, von, bis, mitEinzelnen) {
   z.push('## Hinweis für Claude');
   z.push('Wenn du mir neue Produkte für die App vorschlägst, liefere sie als Datei im Format');
   z.push('„tracker-produkte v1“ (Markdown-Tabelle, Werte pro 100 g):');
-  z.push('| Name | kcal | Protein | KH | Fett | Portion | Portion g | Quelle |');
-  z.push('Quelle ist „Etikett“ oder „ca.“. Prüfe die Liste „Meine Produkte“, um Doppelte zu vermeiden.');
+  z.push('| Name | kcal | Protein | KH | Fett | Portion | Portion g | Quelle | Barcode |');
+  z.push('Quelle ist „Etikett“ oder „ca.“. Barcode (EAN, nur Ziffern) eintragen, wenn bekannt, sonst leer lassen.');
+  z.push('Prüfe die Liste „Meine Produkte“, um Doppelte zu vermeiden.');
 
   return `${z.join('\n')}\n`;
 }
@@ -1269,6 +1406,7 @@ const PRODUKT_SPALTEN = {
   unitName: ['portion', 'portionname', 'portionsname'],
   unitGrams: ['portiong', 'portioning', 'portiongramm', 'portioningramm', 'portionsgroesse', 'portionsgewicht'],
   note: ['quelle'],
+  barcode: ['barcode', 'ean', 'ean13', 'gtin', 'strichcode'], // optional, ab Schritt 12
 };
 
 // Pflichtspalten mit dem Namen, der in Meldungen erscheint
@@ -1346,7 +1484,10 @@ function tabellenIm(text) {
 }
 
 function produktKurzwerte(f) {
-  return { kcal: f.kcal, protein: f.protein, carbs: f.carbs, fat: f.fat, unit: f.unit ?? null, note: f.note };
+  return {
+    kcal: f.kcal, protein: f.protein, carbs: f.carbs, fat: f.fat,
+    unit: f.unit ?? null, note: f.note, barcode: f.barcode ?? null,
+  };
 }
 
 /**
@@ -1391,6 +1532,7 @@ export function leseProdukte(text, vorhandene = []) {
 
   const vorhandenNachName = new Map(vorhandene.map((f) => [vergleichsName(f.name), f]));
   const schonGelesen = new Map(); // Name → Zeilennummer (nur gültige Zeilen)
+  const barcodesInDatei = new Map(); // Barcode → Zeilennummer (nur gültige Zeilen)
   const zeilen = [];
 
   for (const zellen of tabelle.zeilen) {
@@ -1438,10 +1580,30 @@ export function leseProdukte(text, vorhandene = []) {
     // Quelle: "Etikett" oder (Standard) "ca."
     werte.note = /etikett/i.test(wert('note')) ? 'Etikett' : 'ca.';
 
-    // Doppelt in der Datei? Die erste gültige Zeile gilt.
+    // Barcode (optional): ungültig oder schon bei einem anderen Produkt → weglassen, nur Warnung
     const schluessel = vergleichsName(name);
+    werte.barcode = null;
+    const barcodeText = wert('barcode');
+    if (barcodeText !== '') {
+      const bc = pruefeBarcode(barcodeText);
+      const anderes = bc.ok
+        ? vorhandene.find((f) => vergleichsName(f.name) !== schluessel && gleicherBarcode(f.barcode, bc.barcode))
+        : null;
+      if (!bc.ok) warnungen.push(`Barcode „${barcodeText}“ ist ungültig – wird weggelassen.`);
+      else if (anderes) warnungen.push(`Barcode gehört schon zu „${anderes.name}“ – wird weggelassen.`);
+      else werte.barcode = bc.barcode;
+    }
+
+    // Doppelt in der Datei? Die erste gültige Zeile gilt.
     if (gruende.length === 0 && schonGelesen.has(schluessel)) {
       gruende.push(`Steht schon in Zeile ${schonGelesen.get(schluessel)} – nur die erste wird übernommen.`);
+    }
+    // Gleicher Barcode schon in einer früheren Zeile? Dann hier weglassen.
+    const frueherMitBarcode = werte.barcode
+      ? [...barcodesInDatei].find(([code]) => gleicherBarcode(code, werte.barcode)) : null;
+    if (gruende.length === 0 && frueherMitBarcode) {
+      warnungen.push(`Barcode steht schon in Zeile ${frueherMitBarcode[1]} – wird hier weggelassen.`);
+      werte.barcode = null;
     }
 
     // kcal passen nicht zu den Makros? (nur Warnung – Ballaststoffe o. Ä. können das erklären)
@@ -1456,6 +1618,7 @@ export function leseProdukte(text, vorhandene = []) {
     const zeile = { nr, name, status: 'fehler', grund: gruende.join(' '), warnung: warnungen.join(' ') };
     if (gruende.length === 0) {
       schonGelesen.set(schluessel, nr);
+      if (werte.barcode) barcodesInDatei.set(werte.barcode, nr);
       zeile.werte = werte;
       const alt = vorhandenNachName.get(schluessel);
       if (alt) {
@@ -1516,7 +1679,11 @@ export function uebernehmeProdukte(foods, zeilen) {
     if (index >= 0) {
       const alt = liste[index];
       const { name, ...werte } = z.werte; // Name bleibt wie gespeichert
-      liste[index] = { ...alt, ...werte, unit: werte.unit ?? alt.unit ?? null };
+      liste[index] = {
+        ...alt, ...werte,
+        unit: werte.unit ?? alt.unit ?? null,
+        barcode: werte.barcode ?? alt.barcode ?? null, // ohne neuen Barcode bleibt der alte
+      };
       ersetzt += 1;
     } else {
       const id = neueId(z.werte.name, ids);

@@ -1,7 +1,9 @@
 // Prüft js/storage.js mit einem Ersatz-Speicher (statt des Browser-Speichers).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Arbeitsspeicher, lade, speichere, starte } from '../js/storage.js';
+import {
+  AKTUELLE_VERSION, Arbeitsspeicher, MIGRATIONEN, lade, migriereBackup, migriereLebensmittelV2, speichere, starte,
+} from '../js/storage.js';
 import { STARTDATEN } from '../js/seed.js';
 
 // Speicher, der beim Schreiben "voll" meldet (optional nur für bestimmte Schlüssel)
@@ -33,7 +35,7 @@ test('Erster Start: Startdaten und leere Bereiche werden eingespielt', () => {
   const ergebnis = starte(s, STARTDATEN);
   assert.equal(ergebnis.ok, true);
   assert.equal(ergebnis.ersterStart, true);
-  assert.equal(s.getItem('tracker.version'), '1');
+  assert.equal(s.getItem('tracker.version'), String(AKTUELLE_VERSION));
   assert.equal(lade(s, 'foods').wert.length, 57);
   assert.equal(lade(s, 'recipes').wert.length, 12);
   assert.deepEqual(lade(s, 'batches').wert, []);
@@ -61,7 +63,7 @@ test('Vorhandene Daten ohne Versionsnummer werden nicht überschrieben', () => {
   assert.equal(ergebnis.ersterStart, false);
   assert.deepEqual(lade(s, 'foods').wert, eigene);
   assert.equal(lade(s, 'recipes').wert.length, 12); // fehlender Bereich wird ergänzt
-  assert.equal(s.getItem('tracker.version'), '1');
+  assert.equal(s.getItem('tracker.version'), String(AKTUELLE_VERSION));
 });
 
 test('Speichern und Laden ergibt dieselben Daten', () => {
@@ -116,7 +118,7 @@ test('Beschädigte Daten ohne mögliche Sicherheitskopie werden nie überschrieb
 });
 
 test('Daten einer neueren App-Version: nichts wird verändert', () => {
-  const s = new Arbeitsspeicher({ 'tracker.version': '2', 'tracker.foods': '[]' });
+  const s = new Arbeitsspeicher({ 'tracker.version': String(AKTUELLE_VERSION + 1), 'tracker.foods': '[]' });
   const vorher = momentaufnahme(s);
   const ergebnis = starte(s, STARTDATEN);
   assert.equal(ergebnis.ok, false);
@@ -149,4 +151,87 @@ test('Migration fehlt: nichts wird verändert', () => {
   assert.equal(ergebnis.ok, false);
   assert.equal(ergebnis.nurLesen, true);
   assert.deepEqual(momentaufnahme(s), vorher);
+});
+
+// ===== Schritt 12: Version 1 → 2 (Barcode-Feld) =====
+
+// Echte Daten wie von Version 1 (ohne barcode)
+function datenVersion1() {
+  return {
+    'tracker.version': '1',
+    'tracker.foods': JSON.stringify([
+      { id: 'haferflocken', name: 'Haferflocken', kcal: 370, protein: 13.5, carbs: 58.7, fat: 7, unit: null, note: 'ca.' },
+      { id: 'riegel', name: 'Mein Riegel', kcal: 390, protein: 21.8, carbs: 31, fat: 18, unit: { name: 'Riegel', grams: 55 }, note: 'Etikett' },
+    ]),
+    'tracker.recipes': JSON.stringify([{ id: 'oats', name: 'Oats', portions: 1, ingredients: [{ foodId: 'haferflocken', grams: 60 }] }]),
+    'tracker.batches': '[]',
+    'tracker.pots': JSON.stringify([{ id: 'gross', name: 'Großer Topf', tare: 1240 }]),
+    'tracker.goals': JSON.stringify({ kcal: 2600, protein: 160, carbs: 280, fat: 85 }),
+    'tracker.days': JSON.stringify({ '2026-11-30': { entries: [{ id: 'e1', time: '08:00', name: 'Haferflocken', grams: 60, kcal: 222, protein: 8.1, carbs: 35.2, fat: 4.2, source: { type: 'food', id: 'haferflocken' } }], training: null, weight: 84.2, note: '' } }),
+    'tracker.recent': JSON.stringify([{ type: 'food', id: 'haferflocken', grams: 60 }]),
+  };
+}
+
+test('Version ist jetzt 2 und es gibt eine Migration von 1 auf 2', () => {
+  assert.equal(AKTUELLE_VERSION, 2);
+  assert.equal(typeof MIGRATIONEN[1], 'function');
+});
+
+test('Migration 1 → 2: jedes Lebensmittel bekommt barcode: null, sonst bleibt alles gleich', () => {
+  const alt = datenVersion1();
+  const s = new Arbeitsspeicher(alt);
+  const ergebnis = starte(s, STARTDATEN);
+  assert.equal(ergebnis.ok, true);
+  assert.equal(ergebnis.ersterStart, false);
+  assert.equal(s.getItem('tracker.version'), '2');
+
+  const vorher = JSON.parse(alt['tracker.foods']);
+  assert.deepEqual(lade(s, 'foods').wert, vorher.map((f) => ({ ...f, barcode: null })));
+  // Alle anderen Bereiche Zeichen für Zeichen unverändert
+  for (const k of ['tracker.recipes', 'tracker.batches', 'tracker.pots', 'tracker.goals', 'tracker.days', 'tracker.recent']) {
+    assert.equal(s.getItem(k), alt[k], k);
+  }
+  // Startdaten werden NICHT eingespielt
+  assert.equal(lade(s, 'foods').wert.length, 2);
+});
+
+test('Migration 1 → 2: zweiter Start ändert nichts mehr', () => {
+  const s = new Arbeitsspeicher(datenVersion1());
+  starte(s, STARTDATEN);
+  const nachErstem = momentaufnahme(s);
+  starte(s, STARTDATEN);
+  assert.deepEqual(momentaufnahme(s), nachErstem);
+});
+
+test('migriereLebensmittelV2: vorhandener Barcode bleibt, Original wird nicht verändert', () => {
+  const foods = [{ id: 'a', name: 'A', barcode: '4006040000000' }, { id: 'b', name: 'B' }];
+  const kopie = structuredClone(foods);
+  assert.deepEqual(migriereLebensmittelV2(foods), [
+    { id: 'a', name: 'A', barcode: '4006040000000' },
+    { id: 'b', name: 'B', barcode: null },
+  ]);
+  assert.deepEqual(foods, kopie);
+  assert.deepEqual(migriereLebensmittelV2([]), []);
+});
+
+test('Migration 1 → 2: beschädigte Lebensmittel werden nicht überschrieben (Sicherheitskopie bleibt)', () => {
+  const s = new Arbeitsspeicher({ 'tracker.version': '1', 'tracker.foods': '{kaputt' });
+  starte(s, STARTDATEN);
+  const kopien = [...s.daten.keys()].filter((k) => k.startsWith('tracker.defekt.foods'));
+  assert.equal(kopien.length, 1);
+  assert.equal(s.getItem(kopien[0]), '{kaputt');
+});
+
+test('Backup von Version 1 wird beim Einspielen auf Version 2 gebracht', () => {
+  const alt = datenVersion1();
+  const daten = {
+    foods: JSON.parse(alt['tracker.foods']), recipes: JSON.parse(alt['tracker.recipes']), batches: [],
+    pots: JSON.parse(alt['tracker.pots']), goals: JSON.parse(alt['tracker.goals']),
+    days: JSON.parse(alt['tracker.days']), recent: JSON.parse(alt['tracker.recent']),
+  };
+  const r = migriereBackup({ version: 1, daten });
+  assert.equal(r.ok, true);
+  assert.ok(r.daten.foods.every((f) => f.barcode === null));
+  assert.deepEqual(r.daten.days, daten.days);
+  assert.deepEqual(r.daten.recipes, daten.recipes);
 });

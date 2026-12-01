@@ -80,7 +80,10 @@
         <input class="eingabe suche" type="search" id="lm-suche" placeholder="Suchen …"
                autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"
                aria-label="Lebensmittel suchen">
-        <button class="knopf knopf-haupt" type="button" id="lm-neu">+ Neues Lebensmittel</button>
+        <div class="zeile-mit-knopf">
+          <button class="knopf knopf-haupt" type="button" id="lm-neu">+ Neues Lebensmittel</button>
+          <button class="knopf" type="button" id="lm-scannen">Scannen</button>
+        </div>
         <p class="lm-anzahl" id="lm-anzahl"></p>
         <!-- Wird von app.js gefüllt -->
         <ul class="liste" id="lm-liste"></ul>
@@ -149,6 +152,8 @@
   <dialog class="dialog" id="lm-dialog" aria-labelledby="lm-titel">
     <form id="lm-formular" novalidate>
       <h2 class="dialog-titel" id="lm-titel" tabindex="-1">Neues Lebensmittel</h2>
+      <!-- Hinweis nach dem Scannen (z. B. „Nicht gefunden …“), wird von app.js gefüllt -->
+      <p class="dialog-meldung" id="lm-info" role="status" hidden></p>
 
       <label class="feld">
         <span class="feld-name">Name</span>
@@ -195,6 +200,13 @@
         </label>
       </div>
 
+      <label class="feld abstand-oben">
+        <span class="feld-name">Barcode (freiwillig)</span>
+        <input class="eingabe" name="barcode" type="text" inputmode="numeric" autocomplete="off" maxlength="20">
+        <span class="feldfehler" data-fehler-fuer="barcode"></span>
+      </label>
+
+      <p class="feld-tipp" id="lm-quelle" hidden>Werte von Open Food Facts – bitte mit der Packung vergleichen.</p>
       <label class="schalter">
         <input name="packung" type="checkbox">
         <span>Werte von der Packung<br><small>Aus = geschätzt, wird mit „ca.“ markiert</small></span>
@@ -215,9 +227,12 @@
     <!-- Teil 1: Suche -->
     <div class="dialog-innen" id="eintragen-suche-teil">
       <h2 class="dialog-titel" id="eintragen-titel" tabindex="-1">Eintragen</h2>
-      <input class="eingabe suche" type="search" id="eintragen-suche" placeholder="Suchen …"
-             autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"
-             aria-label="Lebensmittel suchen">
+      <div class="suche-zeile">
+        <input class="eingabe suche" type="search" id="eintragen-suche" placeholder="Suchen …"
+               autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"
+               aria-label="Lebensmittel suchen">
+        <button class="knopf" type="button" id="eintragen-scannen">Scannen</button>
+      </div>
       <!-- Wird von app.js gefüllt: Gruppen aus Überschrift + Liste (Zuletzt / Rezepte / Lebensmittel) -->
       <div id="eintragen-ergebnis"></div>
       <p class="platzhalter klein" id="eintragen-leer" hidden></p>
@@ -527,6 +542,28 @@
         <button class="knopf knopf-zweit" type="button" id="pi-abbrechen-2">Abbrechen</button>
       </div>
     </div>
+  </dialog>
+
+  <!-- Barcode scannen: Kamerabild (wenn das Handy es kann) und immer ein Feld zum Eintippen -->
+  <dialog class="dialog" id="sc-dialog" aria-labelledby="sc-titel">
+    <form class="dialog-innen" id="sc-formular" novalidate>
+      <h2 class="dialog-titel" id="sc-titel" tabindex="-1">Barcode scannen</h2>
+      <div class="sc-kamera" id="sc-kamera" hidden>
+        <video id="sc-video" playsinline muted></video>
+        <div class="sc-rahmen" aria-hidden="true"></div>
+      </div>
+      <p class="dialog-meldung" id="sc-status" role="status" hidden></p>
+      <label class="feld">
+        <span class="feld-name">Oder die Nummer unter dem Strichcode eintippen</span>
+        <input class="eingabe" name="barcode" type="text" inputmode="numeric" autocomplete="off"
+               enterkeyhint="go" maxlength="20">
+        <span class="feldfehler" id="sc-fehler"></span>
+      </label>
+      <div class="knopfreihe">
+        <button class="knopf knopf-zweit" type="button" id="sc-abbrechen">Abbrechen</button>
+        <button class="knopf knopf-haupt" type="submit" id="sc-weiter">Weiter</button>
+      </div>
+    </form>
   </dialog>
 
   <!-- Allgemeiner Bestätigungs-Dialog (statt Browser-Popup). Wird von app.js gefüllt. -->

@@ -26,6 +26,7 @@ test('Startdaten: Nährwerte sind plausibel', () => {
     }
     assert.ok(f.protein + f.carbs + f.fat <= 100, `${f.name}: Makros über 100 g`);
     assert.ok(['ca.', 'Etikett'].includes(f.note), `${f.name}: note`);
+    assert.equal(f.barcode, null, `${f.name}: barcode`);
     if (f.unit !== null) {
       assert.ok(f.unit.name && f.unit.grams > 0, `${f.name}: Portion`);
     }

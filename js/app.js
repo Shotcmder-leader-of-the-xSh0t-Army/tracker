@@ -12,6 +12,7 @@ import {
   hatTagesinfo, pruefeTagesinfo, tageMitTagesinfo, tagesinfoText,
   datumLang, erstelleExport, exportDateiname, exportUebersicht, exportZeitraum,
   importZusammenfassung, leseProdukte, produktWerteText, uebernehmeProdukte,
+  QUELLE_OFF, findeNachBarcode, offUrl, produktAusOpenFoodFacts, pruefeBarcode,
 } from './logic.js';
 import {
   AKTUELLE_VERSION, BEREICHE, Arbeitsspeicher, ersetzeAlles, fehlerText, lade, migriereBackup, speichere, starte,
@@ -124,23 +125,28 @@ const lm = {
   anzahl: document.getElementById('lm-anzahl'),
   liste: document.getElementById('lm-liste'),
   leer: document.getElementById('lm-leer'),
+  scannen: document.getElementById('lm-scannen'),
   dialog: document.getElementById('lm-dialog'),
   formular: document.getElementById('lm-formular'),
   titel: document.getElementById('lm-titel'),
+  info: document.getElementById('lm-info'),
+  quelle: document.getElementById('lm-quelle'),
   meldung: document.getElementById('lm-meldung'),
   abbrechen: document.getElementById('lm-abbrechen'),
   loeschen: document.getElementById('lm-loeschen'),
 };
 
 // Reihenfolge der Felder im Formular (für "zum ersten Fehler springen")
-const LM_FELDER = ['name', 'kcal', 'protein', 'carbs', 'fat', 'unitName', 'unitGrams'];
+const LM_FELDER = ['name', 'kcal', 'protein', 'carbs', 'fat', 'unitName', 'unitGrams', 'barcode'];
 
 let bearbeiteId = null; // id des Lebensmittels im Formular, null = neues
+let lmQuelle = null; // bisherige Quelle der Werte (z. B. "Open Food Facts"), null = keine
+let lmDanach = null; // Funktion, die nach dem Speichern mit dem Lebensmittel aufgerufen wird (z. B. Gramm-Eingabe)
 
 // Name eines Lebensmittels, bei geschätzten Werten mit "ca."-Schildchen
 function lebensmittelName(food) {
   const name = el('span', 'lm-name', food.name);
-  if (food.note !== 'Etikett') {
+  if (food.note !== 'Etikett' && food.note !== QUELLE_OFF) {
     const ca = el('span', 'ca', 'ca.');
     ca.title = 'Geschätzter Wert – mit der Packung abgleichen';
     name.append(' ', ca);
@@ -201,26 +207,57 @@ function zeigeFormularMeldung(text) {
   lm.meldung.hidden = !text;
 }
 
-function oeffneLebensmittel(food) {
+// Hinweis "Werte von Open Food Facts" nur, solange der Haken "von der Packung" aus ist
+function zeigeQuelle() {
+  lm.quelle.hidden = !(lmQuelle === QUELLE_OFF && !lm.formular.elements.packung.checked);
+}
+
+/**
+ * Öffnet das Lebensmittel-Formular.
+ * food: zum Bearbeiten, null = neues Lebensmittel
+ * optionen (nach dem Scannen):
+ *   vorlage: Werte für ein NEUES Lebensmittel { name, kcal, protein, carbs, fat, unit, barcode } (fehlende = null)
+ *   fehlend: Felder, die orange markiert werden (vom Etikett abtippen)
+ *   quelle:  z. B. "Open Food Facts"
+ *   titel, info: Überschrift und Hinweis oben
+ *   danach:  Funktion, die nach dem Speichern mit dem Lebensmittel aufgerufen wird
+ */
+function oeffneLebensmittel(food, optionen = {}) {
+  const { vorlage = null, fehlend = [], quelle = null, titel = '', info = '', danach = null } = optionen;
+  const w = food ?? vorlage;
   bearbeiteId = food ? food.id : null;
+  lmQuelle = food ? (food.note ?? null) : quelle;
+  lmDanach = danach;
   const f = lm.formular.elements;
-  lm.titel.textContent = food ? 'Lebensmittel bearbeiten' : 'Neues Lebensmittel';
-  f.name.value = food?.name ?? '';
-  f.kcal.value = food ? zahlFuerFeld(food.kcal) : '';
-  f.protein.value = food ? zahlFuerFeld(food.protein) : '';
-  f.carbs.value = food ? zahlFuerFeld(food.carbs) : '';
-  f.fat.value = food ? zahlFuerFeld(food.fat) : '';
-  f.unitName.value = food?.unit?.name ?? '';
-  f.unitGrams.value = food?.unit ? zahlFuerFeld(food.unit.grams) : '';
-  f.packung.checked = food ? food.note === 'Etikett' : false; // neue: erst mal "ca."
+  const zahl = (wert) => (typeof wert === 'number' ? zahlFuerFeld(wert) : '');
+  lm.titel.textContent = titel || (food ? 'Lebensmittel bearbeiten' : 'Neues Lebensmittel');
+  f.name.value = w?.name ?? '';
+  f.kcal.value = zahl(w?.kcal);
+  f.protein.value = zahl(w?.protein);
+  f.carbs.value = zahl(w?.carbs);
+  f.fat.value = zahl(w?.fat);
+  f.unitName.value = w?.unit?.name ?? '';
+  f.unitGrams.value = w?.unit ? zahlFuerFeld(w.unit.grams) : '';
+  f.barcode.value = w?.barcode ?? '';
+  f.packung.checked = food ? food.note === 'Etikett' : false; // neue: erst mal "ca." bzw. Open Food Facts
   zeigeFeldfehler({});
   zeigeFormularMeldung('');
+  lm.info.textContent = info;
+  lm.info.hidden = !info;
+  zeigeQuelle();
+
+  // Fehlende Werte orange markieren
+  for (const feld of LM_FELDER) {
+    const markiert = fehlend.includes(feld);
+    f[feld].classList.toggle('fehlt', markiert);
+    f[feld].placeholder = markiert ? 'fehlt' : '';
+  }
   lm.loeschen.hidden = !food;
 
   lm.dialog.showModal();
   lm.formular.scrollTop = 0;
-  if (food) lm.titel.focus(); // beim Bearbeiten keine Tastatur aufklappen
-  else f.name.focus();
+  if (food || (vorlage && fehlend.length === 0)) lm.titel.focus(); // keine Tastatur, alles ist schon ausgefüllt
+  else f[LM_FELDER.find((feld) => fehlend.includes(feld)) ?? 'name'].focus();
 }
 
 function speichereLebensmittel(event) {
@@ -229,7 +266,7 @@ function speichereLebensmittel(event) {
   const eingabe = {
     name: f.name.value, kcal: f.kcal.value, protein: f.protein.value, carbs: f.carbs.value,
     fat: f.fat.value, unitName: f.unitName.value, unitGrams: f.unitGrams.value,
-    packung: f.packung.checked,
+    barcode: f.barcode.value, packung: f.packung.checked, quelle: lmQuelle,
   };
   const ergebnis = pruefeLebensmittel(eingabe, daten.foods, bearbeiteId);
   zeigeFeldfehler(ergebnis.fehler);
@@ -240,15 +277,19 @@ function speichereLebensmittel(event) {
     return;
   }
 
+  const id = bearbeiteId ?? neueId(ergebnis.werte.name, daten.foods.map((food) => food.id));
   const neueListe = bearbeiteId
     ? daten.foods.map((food) => (food.id === bearbeiteId ? { ...food, ...ergebnis.werte } : food))
-    : [...daten.foods, { id: neueId(ergebnis.werte.name, daten.foods.map((food) => food.id)), ...ergebnis.werte }];
+    : [...daten.foods, { id, ...ergebnis.werte }];
 
   if (speichern('foods', neueListe)) {
+    const danach = lmDanach;
     lm.dialog.close();
     zeigeLebensmittel();
     zeigeRezepte(); // Rezept-Werte ändern sich mit
     zeigeDatenstand();
+    const gespeichert = daten.foods.find((food) => food.id === id);
+    if (danach && gespeichert) danach(gespeichert);
   } else {
     zeigeFormularMeldung(speicherHinweis);
   }
@@ -309,6 +350,8 @@ lm.formular.addEventListener('input', (e) => {
     lm.formular.querySelector('[data-fehler-fuer="makros"]').textContent = '';
   }
   e.target.removeAttribute('aria-invalid');
+  e.target.classList.remove('fehlt'); // orange Markierung weg, sobald man etwas eintippt
+  if (name === 'packung') zeigeQuelle();
 });
 lm.abbrechen.addEventListener('click', () => lm.dialog.close());
 lm.loeschen.addEventListener('click', loescheLebensmittel);
@@ -832,6 +875,228 @@ einGramm.addEventListener('input', () => {
   aktualisiereMengeVorschau();
 });
 ein.mengeTeil.addEventListener('submit', trageEin);
+
+// ----- Barcode scannen (Schritt 12) -----
+
+const sc = {
+  dialog: document.getElementById('sc-dialog'),
+  formular: document.getElementById('sc-formular'),
+  titel: document.getElementById('sc-titel'),
+  kamera: document.getElementById('sc-kamera'),
+  video: document.getElementById('sc-video'),
+  status: document.getElementById('sc-status'),
+  fehler: document.getElementById('sc-fehler'),
+  weiter: document.getElementById('sc-weiter'),
+  abbrechen: document.getElementById('sc-abbrechen'),
+};
+const scFeld = sc.formular.elements.barcode;
+
+// Welche Strichcodes erkannt werden (Lebensmittel haben fast immer EAN-13 oder EAN-8)
+const BARCODE_FORMATE = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
+// Wie lange auf Open Food Facts gewartet wird, bevor aufgegeben wird
+const OFF_WARTEZEIT_MS = 10000;
+
+let scZweck = 'lebensmittel'; // 'lebensmittel' (Lebensmittel-Tab) oder 'eintragen' (Eintragen-Dialog)
+let scStrom = null; // laufende Kamera
+let scTakt = null; // Zeitgeber für die Erkennung
+let scLauf = 0; // zählt jedes Öffnen hoch – so werden Ergebnisse eines geschlossenen Scanners ignoriert
+let scAbbruch = null; // bricht eine laufende Abfrage bei Open Food Facts ab
+
+function scStatus(text) {
+  sc.status.textContent = text;
+  sc.status.hidden = !text;
+}
+
+// Kamera aus – wird beim Schließen des Fensters IMMER aufgerufen
+function stoppeKamera() {
+  clearTimeout(scTakt);
+  scTakt = null;
+  scStrom?.getTracks().forEach((spur) => spur.stop());
+  scStrom = null;
+  sc.video.srcObject = null;
+  sc.kamera.hidden = true;
+}
+
+// Kann dieser Browser Barcodes selbst erkennen? (Chrome auf Android: ja; Chrome auf Windows: nein)
+async function erkennungVerfuegbar() {
+  if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) return false;
+  try {
+    const formate = await window.BarcodeDetector.getSupportedFormats();
+    return BARCODE_FORMATE.some((f) => formate.includes(f));
+  } catch {
+    return false;
+  }
+}
+
+async function starteKamera(lauf) {
+  if (!(await erkennungVerfuegbar())) {
+    scStatus('Dieses Gerät kann Barcodes nicht mit der Kamera erkennen. Tippe die Nummer unter dem Strichcode ein.');
+    scFeld.focus();
+    return;
+  }
+  let strom;
+  try {
+    strom = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+  } catch (err) {
+    if (lauf !== scLauf) return;
+    scStatus(err?.name === 'NotAllowedError'
+      ? 'Die Kamera ist nicht erlaubt. Du kannst die Nummer unten eintippen – oder in den Browser-Einstellungen die Kamera für diese Seite erlauben.'
+      : 'Die Kamera lässt sich gerade nicht starten. Tippe die Nummer unten ein.');
+    scFeld.focus();
+    return;
+  }
+  // Scanner inzwischen geschlossen? Dann Kamera sofort wieder aus.
+  if (lauf !== scLauf || !sc.dialog.open) {
+    strom.getTracks().forEach((spur) => spur.stop());
+    return;
+  }
+  scStrom = strom;
+  sc.video.srcObject = strom;
+  sc.kamera.hidden = false;
+  try { await sc.video.play(); } catch { /* startet trotzdem, sobald Bilder kommen */ }
+  scStatus('Halte den Strichcode in den Rahmen.');
+
+  const erkenner = new window.BarcodeDetector({ formats: BARCODE_FORMATE });
+  const suche = async () => {
+    if (lauf !== scLauf || !scStrom) return;
+    try {
+      if (sc.video.readyState >= 2) {
+        const treffer = await erkenner.detect(sc.video);
+        const code = treffer.map((t) => pruefeBarcode(t.rawValue)).find((p) => p.ok && p.barcode)?.barcode;
+        if (code && lauf === scLauf && scStrom) {
+          navigator.vibrate?.(50); // kurzes Summen als Bestätigung, falls das Handy das kann
+          stoppeKamera();
+          scFeld.value = code;
+          barcodeGefunden(code, lauf);
+          return;
+        }
+      }
+    } catch { /* einzelnes Bild nicht lesbar – einfach weiter versuchen */ }
+    scTakt = setTimeout(suche, 250);
+  };
+  suche();
+}
+
+/** Öffnet das Scan-Fenster. zweck: 'lebensmittel' oder 'eintragen' */
+function oeffneScanner(zweck) {
+  scZweck = zweck;
+  scLauf += 1;
+  scFeld.value = '';
+  scFeld.disabled = false;
+  sc.weiter.disabled = false;
+  zeigeGrammFehler(scFeld, sc.fehler, '');
+  scStatus('Kamera wird gestartet …');
+  sc.kamera.hidden = true;
+  sc.dialog.showModal();
+  sc.titel.focus(); // keine Tastatur – sie würde das Kamerabild verdecken
+  starteKamera(scLauf);
+}
+
+// Ergebnis an der richtigen Stelle zeigen: bekanntes Produkt öffnen bzw. Gramm-Eingabe
+function zeigeBekanntes(food) {
+  if (scZweck === 'eintragen') {
+    waehleLebensmittel(food, zuletztGramm(daten.recent, food.id) || food.unit?.grams || null);
+  } else {
+    oeffneLebensmittel(food, { info: 'Dieses Produkt hast du schon gespeichert.' });
+  }
+}
+
+// Nach dem Speichern eines neuen Produkts: im Eintragen-Dialog direkt weiter zur Gramm-Eingabe
+function nachNeuemProdukt() {
+  if (scZweck !== 'eintragen') return null;
+  return (food) => waehleLebensmittel(food, food.unit?.grams || null);
+}
+
+// Fragt Open Food Facts. Ergebnis: { art: 'gefunden', produkt } | { art: 'unbekannt' } | { art: 'fehler', text }
+async function frageOpenFoodFacts(barcode) {
+  if (navigator.onLine === false) {
+    return { art: 'fehler', text: 'Keine Internetverbindung – Open Food Facts ist gerade nicht erreichbar.' };
+  }
+  scAbbruch = new AbortController();
+  const zeitgeber = setTimeout(() => scAbbruch?.abort(), OFF_WARTEZEIT_MS);
+  try {
+    const antwort = await fetch(offUrl(barcode), { signal: scAbbruch.signal });
+    if (antwort.status === 404) return { art: 'unbekannt' };
+    if (!antwort.ok) return { art: 'fehler', text: 'Open Food Facts antwortet gerade nicht.' };
+    const produkt = produktAusOpenFoodFacts(await antwort.json(), barcode);
+    return produkt.gefunden ? { art: 'gefunden', produkt } : { art: 'unbekannt' };
+  } catch (err) {
+    return {
+      art: 'fehler',
+      text: err?.name === 'AbortError'
+        ? 'Open Food Facts hat nicht rechtzeitig geantwortet.'
+        : 'Keine Verbindung zu Open Food Facts (kein Internet?).',
+    };
+  } finally {
+    clearTimeout(zeitgeber);
+    scAbbruch = null;
+  }
+}
+
+async function barcodeGefunden(barcode, lauf) {
+  // 1. Schon eines meiner Produkte?
+  const bekannt = findeNachBarcode(daten.foods, barcode);
+  if (bekannt) {
+    sc.dialog.close();
+    zeigeBekanntes(bekannt);
+    return;
+  }
+
+  // 2. Bei Open Food Facts nachschlagen (gesendet wird nur der Barcode)
+  scStatus('Suche bei Open Food Facts …');
+  scFeld.disabled = true;
+  sc.weiter.disabled = true;
+  const ergebnis = await frageOpenFoodFacts(barcode);
+  if (lauf !== scLauf || !sc.dialog.open) return; // inzwischen abgebrochen
+  sc.dialog.close();
+
+  if (ergebnis.art === 'gefunden') {
+    const { werte, fehlend } = ergebnis.produkt;
+    oeffneLebensmittel(null, {
+      vorlage: werte,
+      fehlend,
+      quelle: QUELLE_OFF,
+      titel: 'Gefunden – bitte prüfen',
+      info: fehlend.length > 0
+        ? 'Werte von Open Food Facts. Orange markierte Felder fehlen dort – bitte vom Etikett abtippen.'
+        : 'Werte von Open Food Facts. Bitte kurz mit der Packung vergleichen und dann speichern.',
+      danach: nachNeuemProdukt(),
+    });
+  } else {
+    const grund = ergebnis.art === 'unbekannt'
+      ? 'Dieses Produkt gibt es bei Open Food Facts nicht.'
+      : ergebnis.text;
+    oeffneLebensmittel(null, {
+      vorlage: { barcode },
+      info: `${grund} Bitte die Werte vom Etikett abtippen – der Barcode ist schon eingetragen.`,
+      danach: nachNeuemProdukt(),
+    });
+  }
+}
+
+sc.formular.addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (scFeld.disabled) return;
+  const p = pruefeBarcode(scFeld.value);
+  if (!p.ok || !p.barcode) {
+    zeigeGrammFehler(scFeld, sc.fehler, p.ok ? 'Bitte die Nummer unter dem Strichcode eintippen.' : p.fehler);
+    scFeld.focus();
+    return;
+  }
+  stoppeKamera();
+  scFeld.blur(); // Tastatur zu
+  barcodeGefunden(p.barcode, scLauf);
+});
+scFeld.addEventListener('input', () => zeigeGrammFehler(scFeld, sc.fehler, ''));
+sc.abbrechen.addEventListener('click', () => sc.dialog.close());
+// Egal wie das Fenster zugeht (Abbrechen, Zurück-Geste, Treffer): Kamera aus, laufende Abfrage abbrechen
+sc.dialog.addEventListener('close', () => {
+  scLauf += 1;
+  stoppeKamera();
+  scAbbruch?.abort();
+});
+lm.scannen.addEventListener('click', () => oeffneScanner('lebensmittel'));
+document.getElementById('eintragen-scannen').addEventListener('click', () => oeffneScanner('eintragen'));
 
 // ----- Eintrag ändern oder löschen -----
 
@@ -2141,6 +2406,7 @@ function vorschauZeile(z, index) {
     const w = z.werte;
     let zusatz = w.note === 'Etikett' ? 'Etikett' : 'ca.';
     if (w.unit) zusatz += ` · 1 ${w.unit.name} = ${formatZahl(w.unit.grams)} g`;
+    if (w.barcode) zusatz += ` · Barcode ${w.barcode}`;
     inhalt.append(el('span', 'pi-werte', `${produktWerteText(w)} · ${zusatz}`));
   }
   if (z.alt) inhalt.append(el('span', 'pi-alt', `Vorher: ${produktWerteText(z.alt)}`));

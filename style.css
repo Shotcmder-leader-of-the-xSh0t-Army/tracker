@@ -10,6 +10,7 @@
   --hinweis-text: #5c4310;
   --akzent-text: #ffffff;   /* Schrift auf Akzent-Knöpfen */
   --gefahr: #a8322a;        /* Löschen-Knopf und Hinweise an Feldern */
+  --fehlt: #c77a12;         /* Rahmen um Felder, die nach dem Scannen fehlen */
   --schatten: rgb(0 0 0 / 0.45);  /* abgedunkelter Hintergrund hinter Dialogen */
   --tab-hoehe: 64px;        /* Höhe der unteren Leiste */
   --max-breite: 480px;      /* Am PC wird die App so breit wie ein Handy angezeigt */
@@ -27,6 +28,7 @@
     --hinweis-text: #f1dfb5;
     --akzent-text: #0f2618;
     --gefahr: #f0a39c;
+    --fehlt: #e3a548;
     --schatten: rgb(0 0 0 / 0.65);
   }
 }
@@ -1112,3 +1114,66 @@ p.feld-tipp { margin: 8px 4px 0; }
   background: var(--hinweis-hintergrund);
   border-color: transparent;
 }
+
+/* ===== Barcode-Scanner (Schritt 12) ===== */
+
+/* Suchfeld bzw. „+ Neues Lebensmittel“ und daneben „Scannen“ */
+.suche-zeile,
+.zeile-mit-knopf {
+  display: flex;
+  gap: 10px;
+}
+
+.suche-zeile { margin-bottom: 12px; }
+
+.zeile-mit-knopf .knopf:first-child { flex: 1; }
+
+.suche-zeile .suche {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.suche-zeile .knopf,
+.zeile-mit-knopf .knopf:last-child {
+  flex: none;
+  width: auto;
+}
+
+/* Kamerabild mit Rahmen in der Mitte */
+.sc-kamera {
+  position: relative;
+  margin-bottom: 14px;
+  overflow: hidden;
+  background: #000;
+  border-radius: 10px;
+  aspect-ratio: 4 / 3;
+}
+
+.sc-kamera video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sc-rahmen {
+  position: absolute;
+  inset: 30% 10%;
+  border: 3px solid rgb(255 255 255 / 0.85);
+  border-radius: 10px;
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.25);
+}
+
+/* Feld, dessen Wert Open Food Facts nicht kennt → vom Etikett abtippen */
+.eingabe.fehlt {
+  border: 2px solid var(--fehlt);
+  background: var(--hinweis-hintergrund);
+}
+
+.eingabe.fehlt::placeholder {
+  color: var(--hinweis-text);
+  opacity: 1;
+}
+
+#lm-quelle { margin: 0 4px 4px; }
