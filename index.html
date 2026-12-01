@@ -112,6 +112,12 @@
         <p class="abschnitt-text">Erstellt eine Datei mit deinen Tagen, die du in einen Claude-Chat hochladen kannst – z. B. für eine Auswertung.</p>
         <button class="knopf knopf-haupt" type="button" id="ex-oeffnen">Für Claude exportieren</button>
 
+        <!-- Produkte von Claude: Tabelle im Format „tracker-produkte v1“ (PLAN.md 9.2) einlesen -->
+        <h2 class="abschnitt-titel abstand-gross">Produkte von Claude importieren</h2>
+        <p class="abschnitt-text">Neue Produkte, die Claude dir als Tabelle gegeben hat, in deine Lebensmittel übernehmen.</p>
+        <button class="knopf knopf-haupt" type="button" id="pi-oeffnen">Produkte importieren</button>
+        <p class="abschnitt-text abstand-oben" id="pi-ergebnis" role="status" hidden></p>
+
         <p class="datenstand abstand-gross" id="datenstand"></p>
       </section>
     </main>
@@ -486,6 +492,38 @@
       <textarea class="eingabe ex-text" id="ex-text" readonly hidden aria-label="Export-Text zum Kopieren"></textarea>
       <button class="knopf knopf-zweit abstand-oben" type="button" id="ex-schliessen">Schließen</button>
     </form>
+  </dialog>
+
+  <!-- Produkte von Claude importieren: erst einlesen, dann Vorschau mit Haken -->
+  <dialog class="dialog dialog-oben" id="pi-dialog" aria-labelledby="pi-titel">
+    <!-- Teil 1: Datei wählen oder Text einfügen -->
+    <div class="dialog-innen" id="pi-einlesen">
+      <h2 class="dialog-titel" id="pi-titel" tabindex="-1">Produkte von Claude</h2>
+      <p class="abschnitt-text pi-text-oben">Wähle die Datei, die Claude dir gegeben hat – oder kopiere Claudes Antwort und füge sie unten ein.</p>
+      <button class="knopf knopf-haupt" type="button" id="pi-datei-knopf">Datei wählen</button>
+      <!-- Unsichtbares Feld zur Dateiauswahl, wird über den Knopf geöffnet -->
+      <input type="file" id="pi-datei" accept=".md,.txt,.markdown,text/markdown,text/plain" hidden>
+      <label class="feld abstand-oben">
+        <span class="feld-name">Oder Text einfügen</span>
+        <textarea class="eingabe pi-text" id="pi-text" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="| Name | kcal | Protein | KH | Fett | …"></textarea>
+      </label>
+      <button class="knopf" type="button" id="pi-pruefen">Prüfen</button>
+      <p class="dialog-meldung abstand-oben" id="pi-fehler" role="alert" hidden></p>
+      <button class="knopf knopf-zweit abstand-oben" type="button" id="pi-abbrechen">Abbrechen</button>
+    </div>
+    <!-- Teil 2: Vorschau – je Zeile ein Haken und der Status -->
+    <div class="dialog-innen" id="pi-vorschau" hidden>
+      <button class="zurueck" type="button" id="pi-zurueck">‹ Zurück</button>
+      <h2 class="dialog-titel" id="pi-vorschau-titel" tabindex="-1">Vorschau</h2>
+      <p class="abschnitt-text pi-text-oben" id="pi-zusammenfassung"></p>
+      <!-- Wird von app.js gefüllt -->
+      <ul class="liste pi-liste" id="pi-liste"></ul>
+      <p class="dialog-meldung abstand-oben" id="pi-meldung" role="alert" hidden></p>
+      <div class="knopf-stapel">
+        <button class="knopf knopf-haupt" type="button" id="pi-uebernehmen">Übernehmen</button>
+        <button class="knopf knopf-zweit" type="button" id="pi-abbrechen-2">Abbrechen</button>
+      </div>
+    </div>
   </dialog>
 
   <!-- Allgemeiner Bestätigungs-Dialog (statt Browser-Popup). Wird von app.js gefüllt. -->

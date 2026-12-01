@@ -222,6 +222,12 @@ body {
 
 .knopf:active { opacity: 0.8; }
 
+/* Gesperrter Knopf (z. B. "Nichts ausgewählt") */
+.knopf:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .knopfreihe {
   display: grid;
   grid-auto-columns: 1fr;
@@ -1008,4 +1014,101 @@ p.feld-tipp { margin: 8px 4px 0; }
   font-size: 14px;
   line-height: 1.4;
   resize: vertical;
+}
+
+/* ===== Produkte von Claude importieren ===== */
+.pi-text-oben { margin-top: -6px; }
+
+/* Feld zum Einfügen von Claudes Antwort */
+.pi-text {
+  display: block;
+  min-height: 140px;
+  padding: 10px 12px;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 14px;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+/* Vorschau: je Zeile ein Haken, Name mit Status und die Werte */
+.pi-zeile {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 56px;
+  padding: 12px 14px;
+  cursor: pointer;
+}
+
+.pi-zeile input {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 2px 0 0;
+  accent-color: var(--akzent);
+}
+
+.pi-zeile:has(input:disabled) { cursor: default; }
+
+.pi-zeile:has(input:focus-visible) {
+  outline: 2px solid var(--akzent);
+  outline-offset: -2px;
+}
+
+.pi-inhalt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pi-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.pi-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.pi-werte,
+.pi-alt {
+  font-size: 14px;
+  color: var(--text-leise);
+  font-variant-numeric: tabular-nums;
+}
+
+.pi-grund {
+  font-size: 14px;
+  color: var(--gefahr);
+}
+
+.pi-hinweis {
+  font-size: 14px;
+  color: var(--hinweis-text);
+}
+
+/* Status-Schildchen: ruhige Farben, keine Warnfarben-Orgie */
+.pi-status {
+  display: inline-block;
+  padding: 0 7px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+}
+
+.pi-neu { color: var(--akzent); }
+.pi-ersetzt { color: var(--text-leise); }
+.pi-fehler { color: var(--gefahr); }
+
+.pi-warnung {
+  color: var(--hinweis-text);
+  background: var(--hinweis-hintergrund);
+  border-color: transparent;
 }

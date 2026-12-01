@@ -1252,3 +1252,278 @@ export function erstelleExport(daten, von, bis, mitEinzelnen) {
 
   return `${z.join('\n')}\n`;
 }
+
+// ===== Import von Claude: Format „tracker-produkte v1“ (PLAN.md 9.2) =====
+
+// Nur ein Erkennungszeichen – fehlt es, wird die Datei trotzdem gelesen.
+export const PRODUKTE_MARKE = '<!-- tracker-produkte v1 -->';
+
+// Erkannte Spaltenüberschriften (vereinfacht: klein, ohne Leerzeichen, Klammern, Punkte; ß = ss).
+// Benutzt Claude einmal andere Überschriften, hier die neue Schreibweise ergänzen.
+const PRODUKT_SPALTEN = {
+  name: ['name', 'produkt', 'lebensmittel'],
+  kcal: ['kcal', 'kalorien', 'energie', 'energiekcal', 'brennwert'],
+  protein: ['protein', 'eiweiss'],
+  carbs: ['kh', 'kohlenhydrate'],
+  fat: ['fett'],
+  unitName: ['portion', 'portionname', 'portionsname'],
+  unitGrams: ['portiong', 'portioning', 'portiongramm', 'portioningramm', 'portionsgroesse', 'portionsgewicht'],
+  note: ['quelle'],
+};
+
+// Pflichtspalten mit dem Namen, der in Meldungen erscheint
+const PRODUKT_PFLICHT = [['name', 'Name'], ['kcal', 'kcal'], ['protein', 'Protein'], ['carbs', 'KH'], ['fat', 'Fett']];
+
+function spaltenText(text) {
+  return String(text ?? '')
+    .toLocaleLowerCase('de')
+    .replace(/ß/g, 'ss').replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue')
+    .replace(/[\s()[\].*_:/-]/g, '')
+    .replace(/(pro|je)?100(g|ml)/g, '');
+}
+
+// Welche Bedeutung hat eine Spaltenüberschrift? (z. B. "Eiweiß (g)" → "protein") oder null
+function spaltenArt(ueberschrift) {
+  const t = spaltenText(ueberschrift);
+  if (t === '') return null;
+  const finde = (x) => Object.keys(PRODUKT_SPALTEN).find((art) => PRODUKT_SPALTEN[art].includes(x)) ?? null;
+  // Erst genau, dann ohne angehängte Einheit ("fettg" → "fett", "energiekcal" → "energie")
+  return finde(t) ?? finde(t.replace(/(ingramm|gramm|ing|g|inkcal|kcal)$/, ''));
+}
+
+// Teilt eine Tabellenzeile "| a | b |" in ihre Zellen. "\|" zählt nicht als Trenner.
+function tabellenZellen(zeile) {
+  let t = zeile.trim();
+  if (t.startsWith('|')) t = t.slice(1);
+  if (t.endsWith('|') && !t.endsWith('\\|')) t = t.slice(0, -1);
+  return t.split(/(?<!\\)\|/).map((z) => z.replace(/\\\|/g, '|'));
+}
+
+function istTrennzeile(zeile) {
+  return /^\|?(\s*:?-{2,}:?\s*\|)*\s*:?-{2,}:?\s*\|?$/.test(zeile.trim());
+}
+
+// Zelle säubern: Leerzeichen, **fett**, "–" = leer
+function importZelle(text) {
+  let t = String(text ?? '').trim().replace(/\s+/g, ' ');
+  for (;;) {
+    const ohne = t.replace(/^(\*\*|__)(.*)\1$/, '$2').replace(/^([*_])(.*)\1$/, '$2').trim();
+    if (ohne === t) break;
+    t = ohne;
+  }
+  return /^[-–—]+$/.test(t) ? '' : t;
+}
+
+// Zahl aus einer Zelle. Erlaubt "ca. 120", "14,6 g", "120 kcal".
+// Tausenderpunkt nur bei kcal ("1.234" = 1234), sonst ist ein Punkt immer Dezimalzeichen ("8.5" = 8,5).
+function importZahl(text, mitTausenderpunkt) {
+  const t = String(text).replace(/^(ca\.?|~|≈)\s*/i, '').replace(/\s*(kcal|g)\.?$/i, '').trim();
+  if (t === '') return null;
+  if (!mitTausenderpunkt && !t.includes(',')) {
+    return /^-?(\d+(\.\d*)?|\.\d+)$/.test(t) ? Number(t) : null;
+  }
+  return leseZahl(t);
+}
+
+// Alle Tabellen im Text: [{ kopf: [...], zeilen: [[...], ...] }]
+function tabellenIm(text) {
+  const tabellen = [];
+  let aktuell = null;
+  for (const roh of String(text ?? '').replace(/^﻿/, '').split(/\r?\n/)) {
+    const zeile = roh.trim();
+    if (!zeile.startsWith('|')) {
+      aktuell = null;
+      continue;
+    }
+    if (!aktuell) {
+      aktuell = { kopf: tabellenZellen(zeile).map(importZelle), zeilen: [] };
+      tabellen.push(aktuell);
+    } else if (!istTrennzeile(zeile)) {
+      aktuell.zeilen.push(tabellenZellen(zeile));
+    }
+  }
+  return tabellen;
+}
+
+function produktKurzwerte(f) {
+  return { kcal: f.kcal, protein: f.protein, carbs: f.carbs, fat: f.fat, unit: f.unit ?? null, note: f.note };
+}
+
+/**
+ * Liest eine Produktdatei von Claude (Format „tracker-produkte v1“).
+ *
+ * text: der ganze Datei-Inhalt (Erklärtext drumherum ist egal)
+ * vorhandene: alle gespeicherten Lebensmittel (für "ersetzt vorhandenes")
+ *
+ * Ergebnis: { ok: false, fehler } – keine passende Tabelle
+ *        oder { ok: true, zeilen: [...] }, je Tabellenzeile:
+ *   { nr, name, status: 'neu' | 'ersetzt' | 'fehler', grund, warnung,
+ *     werte? (name, kcal, protein, carbs, fat, unit, note), alt?, altId? }
+ */
+export function leseProdukte(text, vorhandene = []) {
+  const tabellen = tabellenIm(text);
+  if (tabellen.length === 0) {
+    return { ok: false, fehler: 'Keine Tabelle gefunden. Füge den Text von Claude mit der Produkt-Tabelle ein (die Zeilen beginnen mit „|“).' };
+  }
+  // Die erste Tabelle mit den Spalten "Name" und "kcal" zählt
+  const tabelle = tabellen.find((t) => {
+    const arten = t.kopf.map(spaltenArt);
+    return arten.includes('name') && arten.includes('kcal');
+  });
+  if (!tabelle) {
+    return { ok: false, fehler: 'Keine passende Tabelle gefunden. Die Tabelle braucht mindestens die Spalten „Name“ und „kcal“.' };
+  }
+
+  // Spalte → Position (bei doppelten Überschriften zählt die erste)
+  const pos = {};
+  tabelle.kopf.forEach((k, i) => {
+    const art = spaltenArt(k);
+    if (art && !(art in pos)) pos[art] = i;
+  });
+  const fehlend = PRODUKT_PFLICHT.filter(([art]) => !(art in pos)).map(([, name]) => `„${name}“`);
+  if (fehlend.length > 0) {
+    const liste = fehlend.length === 1 ? fehlend[0] : `${fehlend.slice(0, -1).join(', ')} und ${fehlend.at(-1)}`;
+    return {
+      ok: false,
+      fehler: `In der Tabelle ${fehlend.length === 1 ? 'fehlt die Spalte' : 'fehlen die Spalten'} ${liste}. Gebraucht werden: Name, kcal, Protein, KH, Fett.`,
+    };
+  }
+
+  const vorhandenNachName = new Map(vorhandene.map((f) => [vergleichsName(f.name), f]));
+  const schonGelesen = new Map(); // Name → Zeilennummer (nur gültige Zeilen)
+  const zeilen = [];
+
+  for (const zellen of tabelle.zeilen) {
+    if (zellen.every((z) => importZelle(z) === '')) continue; // leere Zeile
+    const wert = (art) => (art in pos ? importZelle(zellen[pos[art]]) : '');
+
+    const nr = zeilen.length + 1;
+    const name = wert('name');
+    const gruende = [];
+    const warnungen = [];
+    const werte = { name };
+
+    if (name === '') gruende.push('Name fehlt.');
+
+    // Pflicht-Nährwerte pro 100 g
+    for (const [art, label] of PRODUKT_PFLICHT.slice(1)) {
+      const text = wert(art);
+      const zahl = importZahl(text, art === 'kcal');
+      const max = art === 'kcal' ? GRENZEN.kcalMax : GRENZEN.makroMax;
+      const einheit = art === 'kcal' ? '' : ' g';
+      if (text === '') gruende.push(`${label} fehlt.`);
+      else if (zahl === null) gruende.push(`${label}: „${text}“ ist keine Zahl.`);
+      else if (zahl < 0) gruende.push(`${label} darf nicht negativ sein.`);
+      else if (zahl > max) gruende.push(`${label}: ${zahlFuerFeld(zahl)}${einheit} ist zu viel (höchstens ${formatZahl(max)}${einheit} pro 100 g).`);
+      else werte[art] = zahl;
+    }
+    const makrosOk = ['protein', 'carbs', 'fat'].every((a) => typeof werte[a] === 'number');
+    if (makrosOk && werte.protein + werte.carbs + werte.fat > GRENZEN.makroMax + 1e-9) {
+      gruende.push('Protein, KH und Fett zusammen sind mehr als 100 g – das geht bei 100 g nicht.');
+    }
+
+    // Portion: nur Name und Gramm zusammen, sonst weglassen
+    const unitName = wert('unitName');
+    const unitText = wert('unitGrams');
+    werte.unit = null;
+    if (unitName !== '' || unitText !== '') {
+      const gramm = importZahl(unitText, false);
+      if (unitName !== '' && gramm !== null && gramm > 0 && gramm <= GRAMM_MAX) {
+        werte.unit = { name: unitName, grams: gramm };
+      } else {
+        warnungen.push('Portion unvollständig oder ungültig – wird weggelassen.');
+      }
+    }
+
+    // Quelle: "Etikett" oder (Standard) "ca."
+    werte.note = /etikett/i.test(wert('note')) ? 'Etikett' : 'ca.';
+
+    // Doppelt in der Datei? Die erste gültige Zeile gilt.
+    const schluessel = vergleichsName(name);
+    if (gruende.length === 0 && schonGelesen.has(schluessel)) {
+      gruende.push(`Steht schon in Zeile ${schonGelesen.get(schluessel)} – nur die erste wird übernommen.`);
+    }
+
+    // kcal passen nicht zu den Makros? (nur Warnung – Ballaststoffe o. Ä. können das erklären)
+    if (gruende.length === 0) {
+      const berechnet = 4 * werte.protein + 4 * werte.carbs + 9 * werte.fat;
+      const weicht = berechnet === 0 ? werte.kcal > 0 : Math.abs(werte.kcal - berechnet) / berechnet > 0.25;
+      if (weicht) {
+        warnungen.unshift(`kcal passen nicht zu den Makros (daraus ergeben sich ca. ${formatZahl(berechnet)} kcal) – am besten mit der Packung vergleichen.`);
+      }
+    }
+
+    const zeile = { nr, name, status: 'fehler', grund: gruende.join(' '), warnung: warnungen.join(' ') };
+    if (gruende.length === 0) {
+      schonGelesen.set(schluessel, nr);
+      zeile.werte = werte;
+      const alt = vorhandenNachName.get(schluessel);
+      if (alt) {
+        zeile.status = 'ersetzt';
+        zeile.alt = produktKurzwerte(alt);
+        zeile.altId = alt.id;
+      } else {
+        zeile.status = 'neu';
+      }
+    }
+    zeilen.push(zeile);
+  }
+
+  if (zeilen.length === 0) {
+    return { ok: false, fehler: 'Die Tabelle enthält keine Produkte.' };
+  }
+  return { ok: true, zeilen };
+}
+
+/** Kurze Übersicht für die Vorschau, z. B. "4 Zeilen: 2 neu, 1 ersetzt, 1 Fehler · 1 Warnung" */
+export function importZusammenfassung(zeilen) {
+  const zaehle = (status) => zeilen.filter((z) => z.status === status).length;
+  const neu = zaehle('neu');
+  const ersetzt = zaehle('ersetzt');
+  const fehler = zaehle('fehler');
+  const warnungen = zeilen.filter((z) => z.status !== 'fehler' && z.warnung).length;
+  const teile = [];
+  if (neu) teile.push(`${formatZahl(neu)} neu`);
+  if (ersetzt) teile.push(`${formatZahl(ersetzt)} ersetzt`);
+  if (fehler) teile.push(anzahlText(fehler, 'Fehler', 'Fehler'));
+  let text = `${anzahlText(zeilen.length, 'Zeile', 'Zeilen')}: ${teile.join(', ')}`;
+  if (warnungen) text += ` · ${anzahlText(warnungen, 'Warnung', 'Warnungen')}`;
+  return text;
+}
+
+/** Nährwerte einer Vorschau-Zeile, z. B. "133 kcal · 14,6 g Protein · 1,2 g KH · 8,0 g Fett" */
+export function produktWerteText(w) {
+  return `${formatZahl(w.kcal)} kcal · ${formatZahl(w.protein, 1)} g Protein · ${formatZahl(w.carbs, 1)} g KH · ${formatZahl(w.fat, 1)} g Fett`;
+}
+
+/**
+ * Übernimmt die angehakten Zeilen aus leseProdukte in die Lebensmittel-Liste.
+ * - neu: bekommt eine neue Kennung
+ * - ersetzt: behält Kennung und Namen (damit Rezepte und "Zuletzt gegessen" weiter passen),
+ *   Nährwerte und Quelle werden ersetzt, die Portion nur, wenn Claude eine mitliefert.
+ * Fehler-Zeilen werden übersprungen. Die Originalliste bleibt unverändert.
+ *
+ * Ergebnis: { foods: neue Liste, neu: Anzahl, ersetzt: Anzahl }
+ */
+export function uebernehmeProdukte(foods, zeilen) {
+  const liste = [...foods];
+  const ids = liste.map((f) => f.id);
+  let neu = 0;
+  let ersetzt = 0;
+  for (const z of zeilen) {
+    if (z.status === 'fehler' || !z.werte) continue;
+    const index = z.altId != null ? liste.findIndex((f) => f.id === z.altId) : -1;
+    if (index >= 0) {
+      const alt = liste[index];
+      const { name, ...werte } = z.werte; // Name bleibt wie gespeichert
+      liste[index] = { ...alt, ...werte, unit: werte.unit ?? alt.unit ?? null };
+      ersetzt += 1;
+    } else {
+      const id = neueId(z.werte.name, ids);
+      ids.push(id);
+      liste.push({ id, ...z.werte });
+      neu += 1;
+    }
+  }
+  return { foods: liste, neu, ersetzt };
+}

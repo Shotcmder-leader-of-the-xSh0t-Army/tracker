@@ -11,6 +11,7 @@ import {
   backupDateiname, backupText, backupUebersicht, backupZeitText, erstelleBackup, pruefeBackup, uebersichtText,
   hatTagesinfo, pruefeTagesinfo, tageMitTagesinfo, tagesinfoText,
   datumLang, erstelleExport, exportDateiname, exportUebersicht, exportZeitraum,
+  importZusammenfassung, leseProdukte, produktWerteText, uebernehmeProdukte,
 } from './logic.js';
 import {
   AKTUELLE_VERSION, BEREICHE, Arbeitsspeicher, ersetzeAlles, fehlerText, lade, migriereBackup, speichere, starte,
@@ -2051,6 +2052,186 @@ ex.teilen.addEventListener('click', exportTeilen);
 ex.kopieren.addEventListener('click', exportKopieren);
 ex.herunterladen.addEventListener('click', exportHerunterladen);
 ex.schliessen.addEventListener('click', () => ex.dialog.close());
+
+// ===== Einstellungen: Produkte von Claude importieren (Format „tracker-produkte v1“) =====
+
+const pi = {
+  oeffnen: document.getElementById('pi-oeffnen'),
+  ergebnis: document.getElementById('pi-ergebnis'),
+  dialog: document.getElementById('pi-dialog'),
+  einlesen: document.getElementById('pi-einlesen'),
+  titel: document.getElementById('pi-titel'),
+  dateiKnopf: document.getElementById('pi-datei-knopf'),
+  datei: document.getElementById('pi-datei'),
+  text: document.getElementById('pi-text'),
+  pruefen: document.getElementById('pi-pruefen'),
+  fehler: document.getElementById('pi-fehler'),
+  abbrechen: document.getElementById('pi-abbrechen'),
+  vorschau: document.getElementById('pi-vorschau'),
+  zurueck: document.getElementById('pi-zurueck'),
+  vorschauTitel: document.getElementById('pi-vorschau-titel'),
+  zusammenfassung: document.getElementById('pi-zusammenfassung'),
+  liste: document.getElementById('pi-liste'),
+  meldung: document.getElementById('pi-meldung'),
+  uebernehmen: document.getElementById('pi-uebernehmen'),
+  abbrechen2: document.getElementById('pi-abbrechen-2'),
+};
+
+// Die gelesenen Zeilen der aktuellen Vorschau
+let piZeilen = [];
+
+// Status-Schildchen in der Vorschau: Text und CSS-Klasse
+const PI_STATUS = {
+  neu: ['neu', 'pi-neu'],
+  ersetzt: ['ersetzt vorhandenes', 'pi-ersetzt'],
+  fehler: ['Fehler', 'pi-fehler'],
+};
+
+function oeffneProduktImport() {
+  zeigeMeldung(pi.ergebnis, '');
+  if (nurLesen) {
+    zeigeMeldung(pi.ergebnis, 'Gerade kann nichts gespeichert werden (siehe Hinweis oben). Deshalb ist der Import gesperrt.');
+    return;
+  }
+  pi.text.value = '';
+  piZeilen = [];
+  zeigeEinlesen('');
+  pi.dialog.showModal();
+  pi.titel.focus();
+}
+
+function zeigeEinlesen(fehler) {
+  pi.vorschau.hidden = true;
+  pi.einlesen.hidden = false;
+  zeigeMeldung(pi.fehler, fehler);
+}
+
+// Liest den Text, zeigt bei Problemen den Fehler oder sonst die Vorschau
+function produkteLesen(text) {
+  const e = leseProdukte(text, daten.foods);
+  if (!e.ok) {
+    zeigeEinlesen(e.fehler);
+    return;
+  }
+  piZeilen = e.zeilen;
+  zeigeVorschau();
+}
+
+function vorschauZeile(z, index) {
+  const li = el('li');
+  const label = el('label', 'pi-zeile');
+  const haken = el('input');
+  haken.type = 'checkbox';
+  haken.dataset.index = String(index);
+  // Fehler-Zeilen sind abgewählt und lassen sich nicht anhaken
+  haken.checked = z.status !== 'fehler';
+  haken.disabled = z.status === 'fehler';
+
+  const inhalt = el('span', 'pi-inhalt');
+  const kopf = el('span', 'pi-kopf');
+  const [statusText, statusKlasse] = PI_STATUS[z.status];
+  kopf.append(
+    el('span', 'pi-name', `${z.nr}. ${z.name || '(ohne Namen)'}`),
+    el('span', `pi-status ${statusKlasse}`, statusText),
+  );
+  if (z.warnung) kopf.append(el('span', 'pi-status pi-warnung', 'Warnung'));
+  inhalt.append(kopf);
+
+  if (z.werte) {
+    const w = z.werte;
+    let zusatz = w.note === 'Etikett' ? 'Etikett' : 'ca.';
+    if (w.unit) zusatz += ` · 1 ${w.unit.name} = ${formatZahl(w.unit.grams)} g`;
+    inhalt.append(el('span', 'pi-werte', `${produktWerteText(w)} · ${zusatz}`));
+  }
+  if (z.alt) inhalt.append(el('span', 'pi-alt', `Vorher: ${produktWerteText(z.alt)}`));
+  if (z.grund) inhalt.append(el('span', 'pi-grund', z.grund));
+  if (z.warnung) inhalt.append(el('span', 'pi-hinweis', z.warnung));
+
+  label.append(haken, inhalt);
+  li.append(label);
+  return li;
+}
+
+function zeigeVorschau() {
+  pi.einlesen.hidden = true;
+  pi.vorschau.hidden = false;
+  pi.zusammenfassung.textContent = `${importZusammenfassung(piZeilen)}. Werte pro 100 g.`;
+  pi.liste.replaceChildren(...piZeilen.map(vorschauZeile));
+  zeigeMeldung(pi.meldung, '');
+  aktualisiereUebernehmen();
+  pi.vorschauTitel.focus();
+}
+
+function angehakteZeilen() {
+  return [...pi.liste.querySelectorAll('input[type="checkbox"]:checked')]
+    .map((haken) => piZeilen[Number(haken.dataset.index)])
+    .filter((z) => z && z.status !== 'fehler');
+}
+
+function aktualisiereUebernehmen() {
+  const anzahl = angehakteZeilen().length;
+  pi.uebernehmen.textContent = anzahl === 0 ? 'Nichts ausgewählt' : `${anzahlText(anzahl, 'Produkt', 'Produkte')} übernehmen`;
+  pi.uebernehmen.disabled = anzahl === 0;
+}
+
+async function produktDateiGewaehlt() {
+  const datei = pi.datei.files?.[0];
+  if (!datei) return;
+  if (datei.size > 2 * 1024 * 1024) {
+    zeigeEinlesen('Die Datei ist zu groß für eine Produktliste. Wähle die Datei von Claude (.md oder .txt).');
+    return;
+  }
+  let text;
+  try {
+    text = await datei.text();
+  } catch {
+    zeigeEinlesen('Die Datei konnte nicht gelesen werden.');
+    return;
+  }
+  produkteLesen(text);
+}
+
+function produkteUebernehmen() {
+  const gewaehlt = angehakteZeilen();
+  if (gewaehlt.length === 0) return;
+  const r = uebernehmeProdukte(daten.foods, gewaehlt);
+  if (!speichern('foods', r.foods)) {
+    zeigeMeldung(pi.meldung, speicherHinweis || 'Speichern hat nicht geklappt. Es wurde nichts verändert.');
+    return;
+  }
+  zeigeLebensmittel();
+  zeigeRezepte(); // ersetzte Werte ändern auch die Rezept-Summen
+  zeigeDatenstand();
+  pi.dialog.close();
+  const teile = [];
+  if (r.neu) teile.push(`${anzahlText(r.neu, 'Produkt', 'Produkte')} hinzugefügt`);
+  if (r.ersetzt) teile.push(`${anzahlText(r.ersetzt, 'Produkt', 'Produkte')} ersetzt`);
+  zeigeMeldung(pi.ergebnis, `${teile.join(', ')}. Du findest sie jetzt beim Eintragen und im Tab „Lebensmittel“.`);
+}
+
+pi.oeffnen.addEventListener('click', oeffneProduktImport);
+pi.dateiKnopf.addEventListener('click', () => {
+  zeigeMeldung(pi.fehler, '');
+  pi.datei.value = ''; // damit dieselbe Datei auch zweimal hintereinander gewählt werden kann
+  pi.datei.click();
+});
+pi.datei.addEventListener('change', produktDateiGewaehlt);
+pi.pruefen.addEventListener('click', () => {
+  if (pi.text.value.trim() === '') {
+    zeigeEinlesen('Bitte erst Text einfügen – oder „Datei wählen“ antippen.');
+    pi.text.focus();
+    return;
+  }
+  produkteLesen(pi.text.value);
+});
+pi.liste.addEventListener('change', aktualisiereUebernehmen);
+pi.uebernehmen.addEventListener('click', produkteUebernehmen);
+pi.zurueck.addEventListener('click', () => {
+  zeigeEinlesen('');
+  pi.titel.focus();
+});
+pi.abbrechen.addEventListener('click', () => pi.dialog.close());
+pi.abbrechen2.addEventListener('click', () => pi.dialog.close());
 
 // ===== Tabs =====
 

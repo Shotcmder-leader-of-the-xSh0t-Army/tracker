@@ -249,7 +249,7 @@ Jeder Schritt endet mit einem **Test, den ich selbst machen kann**. Erst wenn de
 
 **Fertig, wenn:** Ich eine Export-Datei erzeuge, sie in einen Claude-Chat hochlade und Claude sie ohne Rückfragen versteht.
 
-### - [ ] Schritt 10: Produkte von Claude importieren
+### - [x] Schritt 10: Produkte von Claude importieren
 - Parser für das Format aus Abschnitt 9.2 in `logic.js` + Tests (gültige Datei, Komma/Punkt, fehlende Spalten, Tippfehler, doppelte Namen)
 - Import-Dialog: Datei wählen (.md/.txt) **oder** Text einfügen
 - Vorschau-Liste mit Status je Zeile: **neu** / **ersetzt vorhandenes** / **Fehler** (mit Grund) / **Warnung** (kcal passen nicht zu den Makros). Jede Zeile per Haken an-/abwählbar, Fehlerzeilen sind abgewählt
